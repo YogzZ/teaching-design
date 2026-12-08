@@ -1,0 +1,10 @@
+title: 浮力
+stage: 初中
+grade: 八年级
+subject: 物理
+durationMinutes: 45
+textbook: 人教版八年级下册 第十章第1节
+learners: 已学过二力平衡和液体压强；班里实验分组 6 组。
+requirements: 希望安排一个学生分组实验。
+materials:
+  - notes.md

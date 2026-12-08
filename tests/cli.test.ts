@@ -23,12 +23,12 @@ describe('td CLI', () => {
   it('子命令 --help 输出该命令用法', async () => {
     const io = capture();
     expect(await main(['check', '--help'], io)).toBe(0);
-    expect(io.stdout).toContain('td check <lesson-plan.json> [-c <constraints.json>]');
+    expect(io.stdout).toContain('td check <lesson-plan.json> [-m <方法> | -c <constraints.json>]');
   });
 
   it('未实现的命令报错并指出阶段', async () => {
     const io = capture();
-    expect(await main(['plan', 'lesson.yml'], io)).toBe(2);
-    expect(io.stderr).toContain('M3');
+    expect(await main(['docx', 'lesson-plan.json'], io)).toBe(2);
+    expect(io.stderr).toContain('M4');
   });
 });

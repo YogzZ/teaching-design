@@ -105,9 +105,14 @@ describe('checkConstraints', () => {
     const p = plan((raw) => {
       delete raw.authenticContext;
     });
-    expect(checkConstraints(p, { requiredSections: ['authenticContext', 'bigIdeas'] })).toEqual([
+    expect(
+      checkConstraints(p, {
+        requiredSections: ['authenticContext', 'bigIdeas', 'teachingContent'],
+      }),
+    ).toEqual([
       { path: 'authenticContext', message: '缺少真实情境（authenticContext）' },
       { path: 'bigIdeas', message: '缺少大概念（bigIdeas）' },
+      { path: 'teachingContent', message: '缺少教学内容（teachingContent）' },
     ]);
   });
 

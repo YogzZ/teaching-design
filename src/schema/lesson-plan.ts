@@ -9,7 +9,7 @@ import { safeParseZh, withoutNulls, type ParseResult } from './issues.ts';
  * - 宽松：`null` 视为缺省（见 {@link parseLessonPlan}），schema 未声明的字段直接丢弃。
  * - 严格：id 非空且唯一、所有 `objectiveIds` 引用存在、时长为正整数、环节类型取自固定列表。
  *
- * 方法相关的分组（真实情境、表现性任务、大概念、基本问题）在这里都是可选的，
+ * 方法相关的分组（真实情境、表现性任务、大概念、基本问题）和教学内容在这里都是可选的，
  * 是否必填由方法的规则 Constraints 决定。
  */
 
@@ -77,6 +77,52 @@ export const PhaseSchema = z
   })
   .describe('教学环节');
 
+/** 教学内容的来源：来自老师资料，还是模型按课程等级自拟（需要老师核对）。 */
+export const CONTENT_SOURCES = {
+  materials: '来自老师提供的资料',
+  designed: '资料中没有，按课程等级要求自拟，需老师核对',
+} as const;
+export type ContentSource = keyof typeof CONTENT_SOURCES;
+const contentSources = Object.keys(CONTENT_SOURCES) as [ContentSource, ...ContentSource[]];
+
+export const TeachingContentSchema = z
+  .object({
+    source: z.enum(contentSources).describe(
+      `内容来源：${Object.entries(CONTENT_SOURCES)
+        .map(([k, v]) => `${k}=${v}`)
+        .join('，')}`,
+    ),
+    vocabulary: z
+      .array(
+        z.object({
+          term: text('生词或术语'),
+          reading: text('读音，如拼音、音标').optional(),
+          gloss: text('释义').optional(),
+          example: text('例句').optional(),
+        }),
+      )
+      .min(1)
+      .optional()
+      .describe('生词、术语'),
+    grammar: z
+      .array(
+        z.object({
+          point: text('语法点或句型，如「打算 + 动词短语」'),
+          explanation: text('用法说明').optional(),
+          examples: texts('例句').min(1),
+        }),
+      )
+      .min(1)
+      .optional()
+      .describe('语法点、句型'),
+    textPoints: texts('课文要点：课文或阅读材料的主要内容').min(1).optional(),
+  })
+  .refine(
+    (c) => c.vocabulary !== undefined || c.grammar !== undefined || c.textPoints !== undefined,
+    { error: '生词、语法点、课文要点至少填写一项' },
+  )
+  .describe('教学内容：本课要教的具体生词、语法点和课文要点');
+
 export const HomeworkItemSchema = z.object({
   tier: text('分层，如"基础""提高"；不分层时省略').optional(),
   content: text('作业内容'),
@@ -127,6 +173,7 @@ export const LessonPlanSchema = z
       })
       .optional()
       .describe('表现性任务'),
+    teachingContent: TeachingContentSchema.optional(),
     bigIdeas: texts('大概念').min(1).optional(),
     essentialQuestions: texts('基本问题').min(1).optional(),
   })
@@ -185,6 +232,7 @@ export const LessonPlanSchema = z
 export type LessonPlan = z.output<typeof LessonPlanSchema>;
 export type Objective = z.output<typeof ObjectiveSchema>;
 export type Phase = z.output<typeof PhaseSchema>;
+export type TeachingContent = z.output<typeof TeachingContentSchema>;
 
 /** 方法规则可以要求必填的可选分组。 */
 export const OPTIONAL_SECTIONS = {
@@ -193,6 +241,7 @@ export const OPTIONAL_SECTIONS = {
   bigIdeas: '大概念',
   essentialQuestions: '基本问题',
   differentiation: '差异化支持',
+  teachingContent: '教学内容',
 } as const;
 export type OptionalSection = keyof typeof OPTIONAL_SECTIONS;
 

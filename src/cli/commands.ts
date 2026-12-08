@@ -1,4 +1,5 @@
 import { runCheck } from './check.ts';
+import { runPlan } from './plan.ts';
 import type { Io } from './io.ts';
 
 export interface Command {
@@ -13,16 +14,17 @@ export interface Command {
 export const commands: Command[] = [
   {
     name: 'check',
-    usage: 'check <lesson-plan.json> [-c <constraints.json>]',
+    usage: 'check <lesson-plan.json> [-m <方法> | -c <constraints.json>]',
     summary: '检查教案结构与方法规则',
     milestone: 'M1',
     run: runCheck,
   },
   {
     name: 'plan',
-    usage: 'plan <lesson.yml>',
+    usage: 'plan <lesson.yml> [-o <目录>] [--force]',
     summary: '生成教案 lesson-plan.json',
     milestone: 'M3',
+    run: (args, io) => runPlan(args, io),
   },
   { name: 'docx', usage: 'docx <lesson-plan.json>', summary: '教案导出为 Word', milestone: 'M4' },
   {

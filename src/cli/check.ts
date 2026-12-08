@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { parseArgs } from 'node:util';
 import { checkConstraints } from '../methods/constraints.ts';
+import { loadMethod, MethodError } from '../methods/load.ts';
 import { parseConstraints, type Constraints } from '../schema/constraints.ts';
 import type { Issue } from '../schema/issues.ts';
 import { parseLessonPlan } from '../schema/lesson-plan.ts';
@@ -25,13 +26,16 @@ async function readJson(path: string): Promise<Loaded> {
 const formatIssues = (issues: Issue[]) =>
   issues.map((i) => `  - ${i.path}：${i.message}`).join('\n') + '\n';
 
-/** td check <lesson-plan.json> [--constraints <constraints.json>] */
+/** td check <lesson-plan.json> [-m <方法> | -c <constraints.json>] */
 export async function runCheck(args: string[], io: Io): Promise<number> {
   let parsed;
   try {
     parsed = parseArgs({
       args,
-      options: { constraints: { type: 'string', short: 'c' } },
+      options: {
+        constraints: { type: 'string', short: 'c' },
+        method: { type: 'string', short: 'm' },
+      },
       allowPositionals: true,
     });
   } catch (error) {
@@ -39,8 +43,14 @@ export async function runCheck(args: string[], io: Io): Promise<number> {
     return EXIT.usage;
   }
   const [planPath, ...extra] = parsed.positionals;
-  if (planPath === undefined || extra.length > 0) {
-    io.err('用法：td check <lesson-plan.json> [-c, --constraints <constraints.json>]\n');
+  if (
+    planPath === undefined ||
+    extra.length > 0 ||
+    (parsed.values.method !== undefined && parsed.values.constraints !== undefined)
+  ) {
+    io.err(
+      '用法：td check <lesson-plan.json> [-m, --method <方法> | -c, --constraints <constraints.json>]\n',
+    );
     return EXIT.usage;
   }
 
@@ -59,6 +69,17 @@ export async function runCheck(args: string[], io: Io): Promise<number> {
       return EXIT.usage;
     }
     constraints = result.value;
+  }
+
+  if (parsed.values.method !== undefined) {
+    try {
+      // 只用到方法的规则，不需要按学科选参考资料。
+      constraints = (await loadMethod(parsed.values.method, '')).constraints;
+    } catch (error) {
+      if (!(error instanceof MethodError)) throw error;
+      io.err(`${error.message}\n`);
+      return EXIT.usage;
+    }
   }
 
   const loaded = await readJson(planPath);

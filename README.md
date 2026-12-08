@@ -5,3 +5,31 @@
 流程：教案 JSON → 校验 → PPT 页计划 JSON → 套版式渲染。设计说明和开发约定见 [AGENTS.md](AGENTS.md)，实施计划见 [docs/PLAN.md](docs/PLAN.md)。
 
 `reference/openmaic/` 收录了从 [OpenMAIC](https://github.com/THU-MAIC/OpenMAIC)（MIT）拷贝的教学方法、提示词和代码，仅作参考，说明见其中的 README。
+
+## 使用
+
+```
+corepack pnpm install
+cp .env.example .env      # 填写模型地址、密钥、模型名
+pnpm td plan lesson.yml   # 生成 out/<课题>/lesson-plan.json
+pnpm td check out/浮力/lesson-plan.json -m core-literacy
+```
+
+`lesson.yml` 示例（`materials` 路径相对于 lesson.yml，目前只支持 .txt / .md）：
+
+```yaml
+title: 浮力
+stage: 初中
+grade: 八年级
+subject: 物理
+durationMinutes: 45 # 可省略，默认 45
+textbook: 人教版八年级下册 第十章第1节 # 可省略，省略时教案不写教材版本
+method: core-literacy # 可省略，默认 core-literacy
+language: 中文授课 # 可省略
+learners: 已学过二力平衡和液体压强
+requirements: 希望安排一个学生分组实验
+materials:
+  - notes.md
+```
+
+`td plan` 不会覆盖已有的 `lesson-plan.json`（可能有你手改的内容），需要重新生成时加 `--force`。每轮模型原始输出保存在 `out/<课题>/attempts/<时间>/`。
