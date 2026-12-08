@@ -13,6 +13,7 @@ corepack pnpm install
 cp .env.example .env      # 填写模型地址、密钥、模型名
 pnpm td plan lesson.yml   # 生成 out/<课题>/lesson-plan.json
 pnpm td check out/浮力/lesson-plan.json -m core-literacy
+pnpm td docx out/浮力/lesson-plan.json    # 导出 Word：out/浮力/lesson-plan.docx
 ```
 
 `lesson.yml` 示例（`materials` 路径相对于 lesson.yml，目前只支持 .txt / .md）：

@@ -1,4 +1,5 @@
 import { runCheck } from './check.ts';
+import { runDocx } from './docx.ts';
 import { runPlan } from './plan.ts';
 import type { Io } from './io.ts';
 
@@ -26,7 +27,13 @@ export const commands: Command[] = [
     milestone: 'M3',
     run: (args, io) => runPlan(args, io),
   },
-  { name: 'docx', usage: 'docx <lesson-plan.json>', summary: '教案导出为 Word', milestone: 'M4' },
+  {
+    name: 'docx',
+    usage: 'docx <lesson-plan.json> [-o <文件.docx>]',
+    summary: '教案导出为 Word',
+    milestone: 'M4',
+    run: (args, io) => runDocx(args, io),
+  },
   {
     name: 'deck',
     usage: 'deck <lesson-plan.json>',
