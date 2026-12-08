@@ -59,8 +59,10 @@ src/
   llm/          模型接入（见下）
   render/       pptx/ 与 docx/ 渲染
   prompts/      提示词模板（.md），代码里不写长提示词
+  eval/         评测：运行评测课题、模型评审、生成报告（课题与评审标准在仓库根目录 eval/）
 methods/<id>/   METHOD.md（方法论正文）+ constraints.json（可选）+ references/（可选）
 templates/      PPT 版式定义与母版
+eval/           评测课题（cases/）与评审标准（rubric.md）
 reference/      上游参考材料，只读（见下）
 tests/
 ```

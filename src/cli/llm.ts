@@ -25,6 +25,12 @@ export function resolveProvider(deps: LlmDeps, cwd: string): LlmProvider {
   return deps.provider ?? createProvider(loadLlmConfig(deps.env ?? envWithDotEnv(cwd)));
 }
 
+/** 用同一份配置、换一个模型名创建 provider（如评审用另一个模型）。 */
+export function resolveProviderWithModel(deps: LlmDeps, cwd: string, model: string): LlmProvider {
+  const config = loadLlmConfig(deps.env ?? envWithDotEnv(cwd));
+  return createProvider({ ...config, model });
+}
+
 /** 解析 --max-attempts；不合法时返回错误信息。 */
 export function parseMaxAttempts(
   raw: string | undefined,

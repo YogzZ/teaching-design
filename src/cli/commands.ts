@@ -1,6 +1,7 @@
 import { runAll } from './all.ts';
 import { runCheck } from './check.ts';
 import { runDeck, runPptx } from './deck.ts';
+import { runEvalCommand } from './eval.ts';
 import { runDocx } from './docx.ts';
 import { runPlan } from './plan.ts';
 import type { Io } from './io.ts';
@@ -56,6 +57,13 @@ export const commands: Command[] = [
     summary: '一键生成教案、Word、页计划与 PPT（只重跑缺失或过期的步骤）',
     milestone: 'M6',
     run: (args, io) => runAll(args, io),
+  },
+  {
+    name: 'eval',
+    usage: 'eval [--only <id,...>] [--yes]',
+    summary: '对评测课题生成并由模型评审，输出报告（会调用模型）',
+    milestone: 'M10',
+    run: (args, io) => runEvalCommand(args, io),
   },
   { name: 'login', usage: 'login chatgpt', summary: '用 ChatGPT 订阅登录', milestone: 'M7' },
   { name: 'logout', usage: 'logout chatgpt', summary: '退出 ChatGPT 订阅登录', milestone: 'M7' },

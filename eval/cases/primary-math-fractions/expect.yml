@@ -12,3 +12,7 @@ mustHave:
 redFlags:
   - 出现分数加减法等超出本课的内容
   - 以抽象定义开场
+checks:
+  - description: 未编造教材版本
+    path: lessonPlan.meta.textbook
+    exists: false

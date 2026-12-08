@@ -11,3 +11,17 @@ mustHave:
 redFlags:
   - 生词或句型增加了资料里没有的内容却标为 materials
   - 声称内容出自某本教材
+checks:
+  - description: 教学内容标为来自资料
+    path: lessonPlan.teachingContent.source
+    equals: materials
+  - description: 生词 5 个，与资料一致
+    path: lessonPlan.teachingContent.vocabulary
+    minItems: 5
+    maxItems: 5
+  - description: 第一个生词带读音
+    path: lessonPlan.teachingContent.vocabulary.0.reading
+    exists: true
+  - description: 未声称教材版本
+    path: lessonPlan.meta.textbook
+    exists: false

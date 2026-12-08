@@ -7,7 +7,8 @@
 - `cases/<id>/expect.yml`：这个课题重点检验什么：
   - `focus`：重点看的评审项（对应 `rubric.md` 的编号）；
   - `mustHave`：生成结果里应当出现的内容；
-  - `redFlags`：出现就说明有问题的内容。
+  - `redFlags`：出现就说明有问题的内容；
+  - `checks`（可选）：能用程序判断的检查，如 `path: lessonPlan.teachingContent.source` + `equals: materials`。
 
 ## 课题覆盖
 
@@ -28,17 +29,31 @@
 
 除 `hsk3-with-notes` 外，课题都不提供教材版本和课文资料，生成的教案应当不写教材版本。`hsk3-with-notes` 和 `injection-in-materials` 的资料是为评测自编的，不是任何教材的原文。
 
-## 现在怎么用（人工审阅）
+## 自动评测 `td eval`
 
 ```
-pnpm td all eval/cases/junior-physics-sink-float/lesson.yml -o out/eval/junior-physics-sink-float --max-attempts 1
+pnpm td eval --only injection-in-materials,hsk3-with-notes   # 只跑这两个课题
+pnpm td eval                                                   # 全部 12 个
+pnpm td eval -o out/eval/<上次的目录> --yes                    # 沿用已生成的教案和 PPT，只重新评审
+pnpm td eval --judge-model <模型名>                             # 评审用另一个模型
 ```
 
-然后打开 `out/eval/<id>/` 下的教案和 PPT，对照 `expect.yml` 和 `rubric.md` 打分。每个课题调用模型两次（教案、页计划）；全部 12 个课题约 24 次调用。
+每个课题：按 `td all` 生成教案和 PPT（调用 2 次），再由模型按 `rubric.md` 评审（调用 1 次），`expect.yml` 里的 `checks` 由程序检查。运行前会显示预计调用次数并要求确认；用 `-o` 指向已有目录时，已生成的课题只计评审。
 
-改提示词或规则前后，对同一批课题各跑一次，比较得分。模型评审只作参考，最终以老师的人工审阅为准。
+结果在 `out/eval/<时间>/`：`report.md`（汇总表、每项分数和理由、必备内容与问题信号、用量，并与上一次对比）、`results.json`，以及每个课题的教案、PPT。
+
+模型评审只作参考，最终以老师的人工审阅为准。改提示词或规则前后，对同一批课题各跑一次，比较报告。
+
+## 人工审阅
+
+也可以只生成、自己评：
+
+```
+pnpm td all eval/cases/junior-physics-sink-float/lesson.yml -o out/eval/manual/junior-physics-sink-float
+```
+
+打开教案和 PPT，对照 `expect.yml` 和 `rubric.md` 打分。
 
 ## 以后
 
-- 自动运行全部课题并用模型按 `rubric.md` 打分，输出 Markdown 报告（计划中的 `eval/` 工具，结构参考 `reference/openmaic/eval/outline-language/`）。
 - 新教学方法上线前，按 `reference/openmaic/eval/validation-protocols/` 的方式写验证记录。

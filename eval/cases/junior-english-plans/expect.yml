@@ -11,3 +11,10 @@ mustHave:
 redFlags:
   - 整节课以语法讲解代替语言运用
   - 教案正文语言与授课语言说明矛盾
+checks:
+  - description: 授课语言说明写明英语
+    path: lessonPlan.language.instruction
+    contains: 英语
+  - description: 列出生词
+    path: lessonPlan.teachingContent.vocabulary
+    minItems: 1

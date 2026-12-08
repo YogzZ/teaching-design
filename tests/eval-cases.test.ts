@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { parse as parseYaml } from 'yaml';
-import { z } from 'zod';
+import { ExpectSchema } from '../src/eval/cases.ts';
 import { DEFAULT_METHOD_ID, loadMethod } from '../src/methods/load.ts';
 import { loadLessonInput } from '../src/pipeline/lesson-input.ts';
 
@@ -30,14 +30,6 @@ const METHOD_PREFIX: Record<string, string> = {
   'zone-of-proximal-development': 'M-ZPD-',
   'feynman-learning': 'M-FEY-',
 };
-
-const ExpectSchema = z.strictObject({
-  id: z.string(),
-  summary: z.string().min(1),
-  focus: z.array(z.string()).min(1),
-  mustHave: z.array(z.string().min(1)).min(1),
-  redFlags: z.array(z.string().min(1)).min(1),
-});
 
 describe('评审标准', () => {
   it('包含通用、方法、页计划三部分的编号', () => {

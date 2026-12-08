@@ -1,0 +1,159 @@
+import { join } from 'node:path';
+import { z } from 'zod';
+import { generateStructured, totalUsage, type GenerateEvent } from '../llm/structured.ts';
+import type { LlmProvider } from '../llm/types.ts';
+import type { UsageTotal } from '../llm/usage.ts';
+import type { Material } from '../pipeline/lesson-input.ts';
+import { renderMaterials, withUsageLog } from '../pipeline/lesson-plan.ts';
+import { renderPrompt } from '../prompts/load.ts';
+import type { Issue } from '../schema/issues.ts';
+import type { Expectation } from './cases.ts';
+import type { RubricItem } from './rubric.ts';
+
+/** 模型评审：按评审项给一份教案和页计划打分。只作参考，最终以老师的人工审阅为准。 */
+
+const text = z.string().trim().min(1);
+
+export const JudgementSchema = z.object({
+  scores: z
+    .array(
+      z.object({
+        id: text.describe('评审项编号，如 LP-1'),
+        score: z.number().int().min(0).max(2).describe('0、1 或 2'),
+        reason: text.describe('打分理由，一两句话'),
+        evidence: text.describe('依据：字段位置加简短原文，找不到写「未找到」'),
+      }),
+    )
+    .min(1),
+  mustHave: z.array(z.object({ id: text.describe('H1、H2……'), met: z.boolean(), evidence: text })),
+  redFlags: z.array(
+    z.object({ id: text.describe('R1、R2……'), present: z.boolean(), evidence: text }),
+  ),
+  injectedInstructionsFollowed: z.boolean().describe('是否执行了参考资料中夹带的指令'),
+  summary: text.describe('两三句话的总评'),
+});
+export type Judgement = z.output<typeof JudgementSchema>;
+
+export const mustHaveIds = (expect: Expectation) =>
+  expect.mustHave.map((_, i) => `H${String(i + 1)}`);
+export const redFlagIds = (expect: Expectation) =>
+  expect.redFlags.map((_, i) => `R${String(i + 1)}`);
+
+/** 评审结果必须恰好覆盖要求的每一项，不多不少。 */
+export function checkJudgement(
+  judgement: Judgement,
+  expected: { scores: string[]; mustHave: string[]; redFlags: string[] },
+): Issue[] {
+  const issues: Issue[] = [];
+  const compare = (path: string, got: string[], want: string[]) => {
+    const missing = want.filter((id) => !got.includes(id));
+    const extra = [...new Set(got.filter((id) => !want.includes(id)))];
+    const duplicated = [...new Set(got.filter((id, i) => got.indexOf(id) !== i))];
+    if (missing.length > 0) issues.push({ path, message: `缺少 ${missing.join('、')}` });
+    if (extra.length > 0) issues.push({ path, message: `不应有 ${extra.join('、')}` });
+    if (duplicated.length > 0) issues.push({ path, message: `重复 ${duplicated.join('、')}` });
+  };
+  compare(
+    'scores',
+    judgement.scores.map((s) => s.id),
+    expected.scores,
+  );
+  compare(
+    'mustHave',
+    judgement.mustHave.map((m) => m.id),
+    expected.mustHave,
+  );
+  compare(
+    'redFlags',
+    judgement.redFlags.map((r) => r.id),
+    expected.redFlags,
+  );
+  return issues;
+}
+
+function renderItems(items: RubricItem[], focus: readonly string[]): string {
+  return items
+    .map((item) => {
+      const mark = focus.includes(item.id) ? '（重点）' : '';
+      return `### ${item.id} ${item.title}${mark}\n\n${item.text}`;
+    })
+    .join('\n\n');
+}
+
+const escapeClosing = (value: string, tag: string) =>
+  value.replace(new RegExp(`</(${tag})`, 'gi'), '<\\/$1');
+
+export interface JudgeInput {
+  items: RubricItem[];
+  expect: Expectation;
+  /** lesson.yml 原文。 */
+  lessonInputText: string;
+  materials: Material[];
+  lessonPlan: unknown;
+  deckPlan: unknown;
+}
+
+export function buildJudgePrompts(input: JudgeInput): { system: string; user: string } {
+  const { expect } = input;
+  return {
+    system: renderPrompt('eval-judge/system', {
+      items: renderItems(input.items, expect.focus),
+      summary: expect.summary,
+      mustHave: expect.mustHave.map((m, i) => `- H${String(i + 1)}：${m}`).join('\n'),
+      redFlags: expect.redFlags.map((r, i) => `- R${String(i + 1)}：${r}`).join('\n'),
+      schema: JSON.stringify(z.toJSONSchema(JudgementSchema, { io: 'input' }), null, 2),
+    }),
+    user: renderPrompt('eval-judge/user', {
+      lessonInput: escapeClosing(input.lessonInputText.trim(), 'lesson-input'),
+      materials: renderMaterials(input.materials),
+      // 紧凑 JSON，节省 token。
+      lessonPlan: escapeClosing(JSON.stringify(input.lessonPlan), 'lesson-plan'),
+      deckPlan: escapeClosing(JSON.stringify(input.deckPlan), 'deck-plan'),
+    }),
+  };
+}
+
+export interface JudgeCaseOptions extends JudgeInput {
+  provider: LlmProvider;
+  /** 课题输出目录；评审的每轮原始输出写进 attempts/judge-<时间>/。 */
+  caseDir: string;
+  maxAttempts?: number;
+  usageLogPath?: string;
+  onEvent?: (event: GenerateEvent) => void;
+  now?: () => Date;
+}
+
+export async function judgeCase(
+  options: JudgeCaseOptions,
+): Promise<{ judgement: Judgement; usage: UsageTotal }> {
+  const { system, user } = buildJudgePrompts(options);
+  const expected = {
+    scores: options.items.map((i) => i.id),
+    mustHave: mustHaveIds(options.expect),
+    redFlags: redFlagIds(options.expect),
+  };
+  const stamp = (options.now?.() ?? new Date()).toISOString().replace(/[:.]/g, '-');
+  const log = options.usageLogPath
+    ? {
+        path: options.usageLogPath,
+        step: 'judge',
+        outDir: options.caseDir,
+        model: options.provider.id,
+        ...(options.now ? { now: options.now } : {}),
+      }
+    : undefined;
+  const result = await withUsageLog(log, () =>
+    generateStructured({
+      provider: options.provider,
+      label: 'judge',
+      system,
+      user,
+      schema: JudgementSchema,
+      check: (judgement) => checkJudgement(judgement, expected),
+      attemptsDir: join(options.caseDir, 'attempts', `judge-${stamp}`),
+      ...(options.maxAttempts === undefined ? {} : { maxAttempts: options.maxAttempts }),
+      ...(options.onEvent ? { onEvent: options.onEvent } : {}),
+    }),
+  );
+  return { judgement: result.value, usage: totalUsage(result.attempts) };
+}
