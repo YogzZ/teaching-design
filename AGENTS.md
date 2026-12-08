@@ -38,15 +38,15 @@
 
 全仓库统一使用以下名词，代码标识符用括号里的英文。
 
-| 名词 | 含义 |
-|---|---|
-| 教案（LessonPlan） | 一节课的完整设计：目标、重难点、学情、教学环节、板书、作业 |
-| 教学目标（Objective） | 有 id，可被评价和页面引用 |
-| 教学环节（Phase） | 有 id、时长、教师活动、学生活动、设计意图、评价方式 |
-| 页计划（DeckPlan / SlidePlan） | PPT 每一页：版式 id、槽位内容、讲稿、所属环节、对应目标 |
-| 版式（Layout） | PPT 模板里的一种页面，声明它有哪些槽位、每个槽位的容量 |
-| 教学方法（Method） | `methods/<id>/` 下的方法论提示词 + 规则 |
-| 规则（Constraints） | 方法附带的、可机器检查的结构要求 |
+| 名词                           | 含义                                                       |
+| ------------------------------ | ---------------------------------------------------------- |
+| 教案（LessonPlan）             | 一节课的完整设计：目标、重难点、学情、教学环节、板书、作业 |
+| 教学目标（Objective）          | 有 id，可被评价和页面引用                                  |
+| 教学环节（Phase）              | 有 id、时长、教师活动、学生活动、设计意图、评价方式        |
+| 页计划（DeckPlan / SlidePlan） | PPT 每一页：版式 id、槽位内容、讲稿、所属环节、对应目标    |
+| 版式（Layout）                 | PPT 模板里的一种页面，声明它有哪些槽位、每个槽位的容量     |
+| 教学方法（Method）             | `methods/<id>/` 下的方法论提示词 + 规则                    |
+| 规则（Constraints）            | 方法附带的、可机器检查的结构要求                           |
 
 ## 目录结构
 
@@ -105,6 +105,18 @@ tests/
 - 依赖从严：新增依赖前确认确实需要，优先用 OpenMAIC 已验证过的（`pptxgenjs`、`docx`、`jsonrepair`、`zod`、`temml`、`mathml2omml`）。
 - 不做用户没要求的重构或功能。
 - 完成一项改动前：类型检查、lint、测试全部通过。schema、规则检查、渲染都要有测试；渲染测试至少检查生成的文件能被打开且页数、备注正确。
+- Node.js ≥ 24，直接用 Node 的类型剥离运行 `.ts`，不经编译。因此只能用可擦除的 TS 语法（`erasableSyntaxOnly`：不用 enum、namespace、参数属性），相对导入写 `.ts` 扩展名。
+
+常用命令（pnpm 版本由 `package.json` 的 `packageManager` 固定，未全局安装时用 `corepack pnpm`）：
+
+```
+pnpm install      安装依赖
+pnpm typecheck    类型检查（tsc --noEmit）
+pnpm lint         eslint + prettier 格式检查
+pnpm format       自动格式化
+pnpm test         运行测试（vitest）
+pnpm td <命令>    运行 CLI，例如 pnpm td --help
+```
 
 ## 完成标准
 

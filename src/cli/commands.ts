@@ -1,0 +1,34 @@
+export interface Command {
+  name: string;
+  usage: string;
+  summary: string;
+  /** 计划中实现该命令的阶段，见 docs/PLAN.md */
+  milestone: string;
+  run?: (args: string[]) => Promise<number>;
+}
+
+export const commands: Command[] = [
+  {
+    name: 'check',
+    usage: 'check <lesson-plan.json>',
+    summary: '检查教案结构与方法规则',
+    milestone: 'M1',
+  },
+  {
+    name: 'plan',
+    usage: 'plan <lesson.yml>',
+    summary: '生成教案 lesson-plan.json',
+    milestone: 'M3',
+  },
+  { name: 'docx', usage: 'docx <lesson-plan.json>', summary: '教案导出为 Word', milestone: 'M4' },
+  {
+    name: 'deck',
+    usage: 'deck <lesson-plan.json>',
+    summary: '由教案生成 PPT 页计划 deck-plan.json',
+    milestone: 'M5',
+  },
+  { name: 'pptx', usage: 'pptx <deck-plan.json>', summary: '页计划渲染为 PPT', milestone: 'M5' },
+  { name: 'all', usage: 'all <lesson.yml>', summary: '一键生成教案、Word 与 PPT', milestone: 'M6' },
+  { name: 'login', usage: 'login chatgpt', summary: '用 ChatGPT 订阅登录', milestone: 'M7' },
+  { name: 'logout', usage: 'logout chatgpt', summary: '退出 ChatGPT 订阅登录', milestone: 'M7' },
+];
