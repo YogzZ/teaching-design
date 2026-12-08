@@ -1,18 +1,22 @@
+import { runCheck } from './check.ts';
+import type { Io } from './io.ts';
+
 export interface Command {
   name: string;
   usage: string;
   summary: string;
   /** 计划中实现该命令的阶段，见 docs/PLAN.md */
   milestone: string;
-  run?: (args: string[]) => Promise<number>;
+  run?: (args: string[], io: Io) => Promise<number>;
 }
 
 export const commands: Command[] = [
   {
     name: 'check',
-    usage: 'check <lesson-plan.json>',
+    usage: 'check <lesson-plan.json> [-c <constraints.json>]',
     summary: '检查教案结构与方法规则',
     milestone: 'M1',
+    run: runCheck,
   },
   {
     name: 'plan',

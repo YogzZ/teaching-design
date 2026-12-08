@@ -1,15 +1,8 @@
 import { parseArgs } from 'node:util';
 import { commands } from './commands.ts';
+import { defaultIo, EXIT, type Io } from './io.ts';
 
-export interface Io {
-  out: (text: string) => void;
-  err: (text: string) => void;
-}
-
-const defaultIo: Io = {
-  out: (text) => process.stdout.write(text),
-  err: (text) => process.stderr.write(text),
-};
+export type { Io } from './io.ts';
 
 export function helpText(): string {
   const width = Math.max(...commands.map((c) => c.usage.length));
@@ -37,13 +30,13 @@ export async function main(argv: string[], io: Io = defaultIo): Promise<number> 
 
   if (name === undefined || name === '-h' || name === '--help' || name === 'help') {
     io.out(helpText());
-    return 0;
+    return EXIT.ok;
   }
 
   const command = commands.find((c) => c.name === name);
   if (!command) {
     io.err(`未知命令：${name}\n\n${helpText()}`);
-    return 2;
+    return EXIT.usage;
   }
 
   const { values } = parseArgs({
@@ -54,12 +47,12 @@ export async function main(argv: string[], io: Io = defaultIo): Promise<number> 
   });
   if (values.help === true) {
     io.out(`用法：td ${command.usage}\n\n${command.summary}\n`);
-    return 0;
+    return EXIT.ok;
   }
 
   if (!command.run) {
     io.err(`命令 ${name} 尚未实现（计划在 ${command.milestone}，见 docs/PLAN.md）\n`);
-    return 2;
+    return EXIT.usage;
   }
-  return command.run(rest);
+  return command.run(rest, io);
 }

@@ -1,0 +1,205 @@
+import { z } from 'zod';
+import { safeParseZh, withoutNulls, type ParseResult } from './issues.ts';
+
+/**
+ * 教案 LessonPlan 的 zod 定义。
+ *
+ * 同一份定义既用来生成给模型看的 JSON Schema（`.describe()` 的中文说明会进 schema），
+ * 也用来做运行时校验。宽松与严格的分界：
+ * - 宽松：`null` 视为缺省（见 {@link parseLessonPlan}），schema 未声明的字段直接丢弃。
+ * - 严格：id 非空且唯一、所有 `objectiveIds` 引用存在、时长为正整数、环节类型取自固定列表。
+ *
+ * 方法相关的分组（真实情境、表现性任务、大概念、基本问题）在这里都是可选的，
+ * 是否必填由方法的规则 Constraints 决定。
+ */
+
+const text = (description: string) => z.string().trim().min(1).describe(description);
+const texts = (description: string) => z.array(z.string().trim().min(1)).describe(description);
+const id = (description: string) =>
+  z
+    .string()
+    .trim()
+    .regex(/^[A-Za-z][A-Za-z0-9_-]*$/, '必须以字母开头，只含字母、数字、-、_')
+    .describe(description);
+const objectiveRefs = (description: string) =>
+  z.array(z.string().trim()).min(1).describe(description);
+const minutes = (description: string) => z.number().int().positive().describe(description);
+
+/** 环节类型。规则可以限制首个、末个环节的类型。 */
+export const PHASE_KINDS = {
+  'lead-in': '导入',
+  exploration: '探究',
+  instruction: '讲授',
+  practice: '练习',
+  application: '应用迁移',
+  assessment: '检测',
+  summary: '小结',
+  other: '其他',
+} as const;
+export type PhaseKind = keyof typeof PHASE_KINDS;
+const phaseKinds = Object.keys(PHASE_KINDS) as [PhaseKind, ...PhaseKind[]];
+
+export const ObjectiveSchema = z
+  .object({
+    id: id('目标 id，如 O1，供环节评价和 PPT 页面引用'),
+    statement: text('目标表述，写学生能做到的、可观察的行为'),
+    competency: text('对应的核心素养维度，如"科学思维"').optional(),
+  })
+  .describe('教学目标');
+
+export const FocusPointSchema = z.object({
+  statement: text('内容'),
+  objectiveIds: objectiveRefs('关联的教学目标 id'),
+});
+
+export const AssessmentSchema = z
+  .object({
+    method: text('评价方式：看什么证据、怎么判断'),
+    objectiveIds: objectiveRefs('这项评价检验的教学目标 id'),
+  })
+  .describe('评价方式');
+
+export const PhaseSchema = z
+  .object({
+    id: id('环节 id，如 P1，供 PPT 页面引用'),
+    name: text('环节名称，如"情境导入"'),
+    kind: z.enum(phaseKinds).describe(
+      `环节类型：${Object.entries(PHASE_KINDS)
+        .map(([k, v]) => `${k}=${v}`)
+        .join('，')}`,
+    ),
+    durationMinutes: minutes('时长（分钟）'),
+    teacherActivities: texts('教师活动').min(1),
+    studentActivities: texts('学生活动').min(1),
+    designIntent: text('设计意图'),
+    assessments: z.array(AssessmentSchema).describe('本环节的评价方式，可为空'),
+    resources: texts('需要的教具、材料、媒体').optional(),
+  })
+  .describe('教学环节');
+
+export const HomeworkItemSchema = z.object({
+  tier: text('分层，如"基础""提高"；不分层时省略').optional(),
+  content: text('作业内容'),
+});
+
+export const LessonPlanSchema = z
+  .object({
+    meta: z
+      .object({
+        title: text('课题'),
+        stage: text('学段，如"初中"'),
+        grade: text('年级，如"八年级"'),
+        subject: text('学科'),
+        durationMinutes: minutes('课时长度（分钟）'),
+        textbook: text('教材版本与章节；老师没有提供时省略，不得编造').optional(),
+      })
+      .describe('基本信息'),
+    language: z
+      .object({
+        instruction: text('授课语言，如"中文授课"'),
+        terminology: text('术语处理，如"Python 等术语保留英文"').optional(),
+      })
+      .describe('授课语言说明，决定教案和 PPT 用什么语言'),
+    learnerAnalysis: text('学情分析：已有知识、经验、可能的困难'),
+    objectives: z.array(ObjectiveSchema).min(1).describe('教学目标'),
+    keyPoints: z.array(FocusPointSchema).min(1).describe('教学重点'),
+    difficulties: z.array(FocusPointSchema).min(1).describe('教学难点'),
+    phases: z.array(PhaseSchema).min(1).describe('教学环节，按上课顺序排列'),
+    boardDesign: text('板书设计'),
+    homework: z.array(HomeworkItemSchema).min(1).describe('作业'),
+    differentiation: z
+      .object({
+        scaffolds: texts('给有困难学生的支架'),
+        extensions: texts('给学有余力学生的拓展'),
+      })
+      .partial()
+      .optional()
+      .describe('差异化支持'),
+    authenticContext: z
+      .object({ description: text('贯穿整节课的真实情境') })
+      .optional()
+      .describe('真实情境'),
+    performanceTask: z
+      .object({
+        description: text('任务描述：学生要完成什么、产出什么'),
+        objectiveIds: objectiveRefs('任务检验的教学目标 id'),
+        criteria: texts('评价标准').min(1),
+      })
+      .optional()
+      .describe('表现性任务'),
+    bigIdeas: texts('大概念').min(1).optional(),
+    essentialQuestions: texts('基本问题').min(1).optional(),
+  })
+  .superRefine((plan, ctx) => {
+    const objectiveIds = new Set<string>();
+    plan.objectives.forEach((o, i) => {
+      if (objectiveIds.has(o.id)) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['objectives', i, 'id'],
+          message: `目标 id "${o.id}" 重复`,
+        });
+      }
+      objectiveIds.add(o.id);
+    });
+    const phaseIds = new Set<string>();
+    plan.phases.forEach((p, i) => {
+      if (phaseIds.has(p.id)) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['phases', i, 'id'],
+          message: `环节 id "${p.id}" 重复`,
+        });
+      }
+      phaseIds.add(p.id);
+    });
+
+    const checkRefs = (refs: string[], path: (string | number)[]) => {
+      refs.forEach((ref, i) => {
+        if (!objectiveIds.has(ref)) {
+          ctx.addIssue({
+            code: 'custom',
+            path: [...path, i],
+            message: `引用了不存在的目标 "${ref}"`,
+          });
+        }
+      });
+    };
+    plan.keyPoints.forEach((k, i) => {
+      checkRefs(k.objectiveIds, ['keyPoints', i, 'objectiveIds']);
+    });
+    plan.difficulties.forEach((d, i) => {
+      checkRefs(d.objectiveIds, ['difficulties', i, 'objectiveIds']);
+    });
+    plan.phases.forEach((p, i) => {
+      p.assessments.forEach((a, j) => {
+        checkRefs(a.objectiveIds, ['phases', i, 'assessments', j, 'objectiveIds']);
+      });
+    });
+    if (plan.performanceTask) {
+      checkRefs(plan.performanceTask.objectiveIds, ['performanceTask', 'objectiveIds']);
+    }
+  })
+  .describe('教案');
+
+export type LessonPlan = z.output<typeof LessonPlanSchema>;
+export type Objective = z.output<typeof ObjectiveSchema>;
+export type Phase = z.output<typeof PhaseSchema>;
+
+/** 方法规则可以要求必填的可选分组。 */
+export const OPTIONAL_SECTIONS = {
+  authenticContext: '真实情境',
+  performanceTask: '表现性任务',
+  bigIdeas: '大概念',
+  essentialQuestions: '基本问题',
+  differentiation: '差异化支持',
+} as const;
+export type OptionalSection = keyof typeof OPTIONAL_SECTIONS;
+
+/**
+ * 把任意 JSON 规范化为教案：先去掉 `null`，再按 schema 校验（未知字段丢弃）。
+ * 对已规范化的教案再调用一次，结果不变。
+ */
+export function parseLessonPlan(value: unknown): ParseResult<LessonPlan> {
+  return safeParseZh(LessonPlanSchema, withoutNulls(value));
+}

@@ -1,20 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { commands } from '../src/cli/commands.ts';
-import { main, type Io } from '../src/cli/main.ts';
-
-function capture(): Io & { stdout: string; stderr: string } {
-  const io = {
-    stdout: '',
-    stderr: '',
-    out: (text: string) => {
-      io.stdout += text;
-    },
-    err: (text: string) => {
-      io.stderr += text;
-    },
-  };
-  return io;
-}
+import { main } from '../src/cli/main.ts';
+import { captureIo as capture } from './helpers.ts';
 
 describe('td CLI', () => {
   it.each([[[]], [['--help']], [['-h']], [['help']]])(
@@ -36,12 +23,12 @@ describe('td CLI', () => {
   it('子命令 --help 输出该命令用法', async () => {
     const io = capture();
     expect(await main(['check', '--help'], io)).toBe(0);
-    expect(io.stdout).toContain('td check <lesson-plan.json>');
+    expect(io.stdout).toContain('td check <lesson-plan.json> [-c <constraints.json>]');
   });
 
   it('未实现的命令报错并指出阶段', async () => {
     const io = capture();
-    expect(await main(['check', 'x.json'], io)).toBe(2);
-    expect(io.stderr).toContain('M1');
+    expect(await main(['plan', 'lesson.yml'], io)).toBe(2);
+    expect(io.stderr).toContain('M3');
   });
 });

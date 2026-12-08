@@ -9,7 +9,7 @@
 | 阶段                         | 产出命令                    | 状态   |
 | ---------------------------- | --------------------------- | ------ |
 | M0 工程骨架                  | `td --help`                 | 已完成 |
-| M1 教案 schema 与规则检查    | `td check lesson-plan.json` | 未开始 |
+| M1 教案 schema 与规则检查    | `td check lesson-plan.json` | 已完成 |
 | M2 模型接入层                | （内部）                    | 未开始 |
 | M3 生成教案 + 第一个教学方法 | `td plan`                   | 未开始 |
 | M4 教案导出 Word             | `td docx`                   | 未开始 |
@@ -57,6 +57,8 @@
 手写一份样例教案 `tests/fixtures/` 作为测试基准，建议用"初二物理·浮力"。
 
 **验收**：`td check` 对样例通过；对故意改坏的样例逐条报出错误；单元测试覆盖每类规则。
+
+**实现说明**：为支持"首个、末个环节的类型"规则，`Phase` 增加了 `kind` 字段，取值固定为导入、探究、讲授、练习、应用迁移、检测、小结、其他（`src/schema/lesson-plan.ts` 的 `PHASE_KINDS`）。规则文件格式见 `src/schema/constraints.ts`，样例见 `tests/fixtures/constraints.json`。结构错误（缺字段、id 重复、引用不存在）由 schema 报出；结构不合法时不再检查规则。
 
 ## M2 模型接入层
 
