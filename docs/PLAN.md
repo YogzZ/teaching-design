@@ -15,7 +15,7 @@
 | M4 教案导出 Word             | `td docx`                   | 进行中（待 Word/WPS 打开确认）             |
 | M4b 系列：共用设置、批量生成 | `td plan series.yml`        | 未开始                                     |
 | M5 版式、页计划与 PPT 导出   | `td deck`、`td pptx`        | 进行中（待真实模型与 PowerPoint/WPS 验收） |
-| M6 一键流程与修改重跑        | `td all`                    | 未开始                                     |
+| M6 一键流程与修改重跑        | `td all`                    | 已完成                                     |
 | M7 ChatGPT 订阅接入          | `td login chatgpt`          | 未开始                                     |
 | M8 更多教学方法              | `--method <id>`             | 未开始                                     |
 
@@ -137,6 +137,14 @@
 - `td all lesson.yml` 依次跑 ①②③ 和 docx。
 - 老师修改 `lesson-plan.json` 后，`td deck` 和 `td pptx` 只重跑后续步骤；修改 `deck-plan.json` 后只重跑渲染。
 - 每次运行在输出目录记录所用模型、方法、提示词版本，便于对比。
+
+**实现说明**：
+
+- `td all <lesson.yml>` 依次：教案 → Word → 页计划 → PPT。教案生成后先导出 Word，页计划失败时 Word 仍在。
+- 已有的 `lesson-plan.json`、`deck-plan.json` 默认沿用，只生成缺失或过期的；Word、PPT 每次重新导出。`--force` 两步都重新生成。
+- 判断依据是运行记录 `run.json`：每步记录模型、方法或模板、渲染后系统提示词的 SHA-256、输入与输出文件的 SHA-256、轮数和时间，不记录提示词原文和密钥。`td plan`、`td deck` 单独运行也会写。
+- 页计划的处理：教案没变 → 沿用；教案改了、页计划没手改 → 重新生成；两者都改过 → 停下来提示，不调用模型、不覆盖；没有生成记录 → 沿用并提示。
+- 不需要调用模型时，不要求模型配置。
 
 ## M7 ChatGPT 订阅接入
 

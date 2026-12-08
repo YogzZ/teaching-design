@@ -11,6 +11,7 @@ import type { Issue } from '../schema/issues.ts';
 import type { LessonInput } from '../schema/lesson-input.ts';
 import { LessonPlanSchema, parseLessonPlan, type LessonPlan } from '../schema/lesson-plan.ts';
 import type { Material } from './lesson-input.ts';
+import { sha256, updateRunRecord } from './run-record.ts';
 
 /** 步骤①：课题信息 + 教学方法 → 教案 lesson-plan.json。 */
 
@@ -159,7 +160,19 @@ export async function generateLessonPlan(
 
   await mkdir(outDir, { recursive: true });
   const planPath = join(outDir, LESSON_PLAN_FILE);
-  await writeFile(planPath, JSON.stringify(result.value, null, 2) + '\n');
+  const text = JSON.stringify(result.value, null, 2) + '\n';
+  await writeFile(planPath, text);
+  await updateRunRecord(outDir, {
+    lessonPlan: {
+      generatedAt: (options.now?.() ?? new Date()).toISOString(),
+      model: options.provider.id,
+      method: method.id,
+      promptSha256: sha256(system),
+      inputSha256: sha256(user),
+      attempts: result.attempts.length,
+      outputSha256: sha256(text),
+    },
+  });
   return { ...result, planPath, attemptsDir };
 }
 

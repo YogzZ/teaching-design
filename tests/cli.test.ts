@@ -28,7 +28,7 @@ describe('td CLI', () => {
 
   it('未实现的命令报错并指出阶段', async () => {
     const io = capture();
-    expect(await main(['all', 'lesson.yml'], io)).toBe(2);
-    expect(io.stderr).toContain('M6');
+    expect(await main(['login', 'chatgpt'], io)).toBe(2);
+    expect(io.stderr).toContain('M7');
   });
 });

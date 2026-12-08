@@ -13,6 +13,7 @@ import {
 } from '../schema/deck-plan.ts';
 import type { Layout, Slot, Template } from '../schema/layout.ts';
 import type { LessonPlan } from '../schema/lesson-plan.ts';
+import { sha256, updateRunRecord } from './run-record.ts';
 
 /** 步骤②：教案 → 页计划 deck-plan.json。 */
 
@@ -104,6 +105,8 @@ export interface GenerateDeckPlanOptions {
   provider: LlmProvider;
   /** 写到这个文件；每轮原始输出写进同目录的 attempts/<时间>/。 */
   outPath: string;
+  /** 教案文件内容的指纹，记进 run.json，用于判断页计划是否过期。 */
+  lessonPlanSha256?: string;
   maxAttempts?: number;
   signal?: AbortSignal;
   onEvent?: (event: GenerateEvent) => void;
@@ -139,7 +142,22 @@ export async function generateDeckPlan(
   });
 
   const deck = assembleDeckPlan(plan, template, result.value.slides);
-  await mkdir(join(outPath, '..'), { recursive: true });
-  await writeFile(outPath, JSON.stringify(deck, null, 2) + '\n');
+  const dir = join(outPath, '..');
+  await mkdir(dir, { recursive: true });
+  const text = JSON.stringify(deck, null, 2) + '\n';
+  await writeFile(outPath, text);
+  await updateRunRecord(dir, {
+    deckPlan: {
+      generatedAt: (options.now?.() ?? new Date()).toISOString(),
+      model: options.provider.id,
+      template: template.id,
+      promptSha256: sha256(system),
+      ...(options.lessonPlanSha256 === undefined
+        ? {}
+        : { lessonPlanSha256: options.lessonPlanSha256 }),
+      attempts: result.attempts.length,
+      outputSha256: sha256(text),
+    },
+  });
   return { ...result, deck, attemptsDir };
 }

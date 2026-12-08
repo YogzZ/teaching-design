@@ -9,6 +9,7 @@ import { renderDeckPptx } from '../render/pptx/deck.ts';
 import { DEFAULT_TEMPLATE_ID, loadTemplate, TemplateError } from '../render/pptx/template.ts';
 import { parseDeckPlan, templateIdOf } from '../schema/deck-plan.ts';
 import { parseLessonPlan } from '../schema/lesson-plan.ts';
+import { sha256 } from '../pipeline/run-record.ts';
 import { EXIT, type Io } from './io.ts';
 import { parseMaxAttempts, progress, resolveProvider, type LlmDeps } from './llm.ts';
 
@@ -17,9 +18,10 @@ export const DECK_PPTX_FILE = 'deck.pptx';
 async function readJson(
   path: string,
   label: string,
-): Promise<{ ok: true; value: unknown } | { ok: false; message: string }> {
+): Promise<{ ok: true; value: unknown; text: string } | { ok: false; message: string }> {
   try {
-    return { ok: true, value: JSON.parse(await readFile(path, 'utf8')) as unknown };
+    const text = await readFile(path, 'utf8');
+    return { ok: true, value: JSON.parse(text) as unknown, text };
   } catch (error) {
     return { ok: false, message: `读不出${label} ${path}：${(error as Error).message}` };
   }
@@ -92,6 +94,7 @@ export async function runDeck(args: string[], io: Io, deps: LlmDeps = {}): Promi
       template,
       provider,
       outPath,
+      lessonPlanSha256: sha256(json.text),
       ...(maxAttempts.value === undefined ? {} : { maxAttempts: maxAttempts.value }),
       onEvent: progress(io, '页计划'),
     });

@@ -1,3 +1,4 @@
+import { runAll } from './all.ts';
 import { runCheck } from './check.ts';
 import { runDeck, runPptx } from './deck.ts';
 import { runDocx } from './docx.ts';
@@ -49,7 +50,13 @@ export const commands: Command[] = [
     milestone: 'M5',
     run: (args, io) => runPptx(args, io),
   },
-  { name: 'all', usage: 'all <lesson.yml>', summary: '一键生成教案、Word 与 PPT', milestone: 'M6' },
+  {
+    name: 'all',
+    usage: 'all <lesson.yml> [-o <目录>] [--force]',
+    summary: '一键生成教案、Word、页计划与 PPT（只重跑缺失或过期的步骤）',
+    milestone: 'M6',
+    run: (args, io) => runAll(args, io),
+  },
   { name: 'login', usage: 'login chatgpt', summary: '用 ChatGPT 订阅登录', milestone: 'M7' },
   { name: 'logout', usage: 'logout chatgpt', summary: '退出 ChatGPT 订阅登录', milestone: 'M7' },
 ];
