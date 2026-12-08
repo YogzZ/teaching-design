@@ -3,7 +3,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { dirname, join, relative, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { LlmConfigError } from '../llm/index.ts';
-import { formatIssues, GenerationFailedError } from '../llm/structured.ts';
+import { formatIssues, GenerationFailedError, totalUsage } from '../llm/structured.ts';
 import { checkDeckPlan, DECK_PLAN_FILE, generateDeckPlan } from '../pipeline/deck-plan.ts';
 import { renderDeckPptx } from '../render/pptx/deck.ts';
 import { DEFAULT_TEMPLATE_ID, loadTemplate, TemplateError } from '../render/pptx/template.ts';
@@ -11,7 +11,14 @@ import { parseDeckPlan, templateIdOf } from '../schema/deck-plan.ts';
 import { parseLessonPlan } from '../schema/lesson-plan.ts';
 import { sha256 } from '../pipeline/run-record.ts';
 import { EXIT, type Io } from './io.ts';
-import { parseMaxAttempts, progress, resolveProvider, type LlmDeps } from './llm.ts';
+import {
+  parseMaxAttempts,
+  progress,
+  resolveProvider,
+  usageLine,
+  usageLogPath,
+  type LlmDeps,
+} from './llm.ts';
 
 export const DECK_PPTX_FILE = 'deck.pptx';
 
@@ -97,10 +104,12 @@ export async function runDeck(args: string[], io: Io, deps: LlmDeps = {}): Promi
       lessonPlanSha256: sha256(json.text),
       ...(maxAttempts.value === undefined ? {} : { maxAttempts: maxAttempts.value }),
       onEvent: progress(io, '页计划'),
+      usageLogPath: usageLogPath(cwd),
     });
     io.out(
       `已生成页计划：${relative(cwd, outPath)}（${String(result.deck.slides.length)} 页，共 ${String(result.attempts.length)} 轮）\n`,
     );
+    io.err(`${usageLine('页计划', totalUsage(result.attempts))}\n`);
     return EXIT.ok;
   } catch (error) {
     if (error instanceof TemplateError || error instanceof LlmConfigError) {
@@ -108,7 +117,7 @@ export async function runDeck(args: string[], io: Io, deps: LlmDeps = {}): Promi
       return EXIT.usage;
     }
     if (error instanceof GenerationFailedError) {
-      io.err(`${error.message}\n`);
+      io.err(`${error.message}\n${usageLine('页计划', error.usage)}\n`);
       return EXIT.failed;
     }
     io.err(`调用模型失败：${(error as Error).message}\n`);

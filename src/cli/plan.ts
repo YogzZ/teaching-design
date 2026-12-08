@@ -2,12 +2,19 @@ import { existsSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { LlmConfigError } from '../llm/index.ts';
-import { GenerationFailedError } from '../llm/structured.ts';
+import { GenerationFailedError, totalUsage } from '../llm/structured.ts';
 import { DEFAULT_METHOD_ID, loadMethod, MethodError } from '../methods/load.ts';
 import { InputError, loadLessonInput } from '../pipeline/lesson-input.ts';
 import { defaultOutDir, generateLessonPlan, LESSON_PLAN_FILE } from '../pipeline/lesson-plan.ts';
 import { EXIT, type Io } from './io.ts';
-import { parseMaxAttempts, progress, resolveProvider, type LlmDeps } from './llm.ts';
+import {
+  parseMaxAttempts,
+  progress,
+  resolveProvider,
+  usageLine,
+  usageLogPath,
+  type LlmDeps,
+} from './llm.ts';
 
 export type PlanDeps = LlmDeps;
 
@@ -76,10 +83,12 @@ export async function runPlan(args: string[], io: Io, deps: PlanDeps = {}): Prom
       outDir,
       ...(maxAttempts === undefined ? {} : { maxAttempts }),
       onEvent: progress(io, '教案'),
+      usageLogPath: usageLogPath(cwd),
     });
     io.out(
       `已生成教案：${relative(cwd, result.planPath)}（共 ${String(result.attempts.length)} 轮）\n`,
     );
+    io.err(`${usageLine('教案', totalUsage(result.attempts))}\n`);
     return EXIT.ok;
   } catch (error) {
     if (
@@ -91,7 +100,7 @@ export async function runPlan(args: string[], io: Io, deps: PlanDeps = {}): Prom
       return EXIT.usage;
     }
     if (error instanceof GenerationFailedError) {
-      io.err(`${error.message}\n`);
+      io.err(`${error.message}\n${usageLine('教案', error.usage)}\n`);
       return EXIT.failed;
     }
     io.err(`调用模型失败：${(error as Error).message}\n`);

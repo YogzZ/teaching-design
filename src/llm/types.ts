@@ -1,3 +1,5 @@
+import type { Usage } from './usage.ts';
+
 /**
  * 与厂商无关的模型接口。pipeline 只依赖这里的类型。
  *
@@ -24,6 +26,8 @@ export interface CompletionResult {
   text: string;
   /** 模型因长度上限截断了输出。 */
   truncated?: boolean;
+  /** 这次调用的 token 用量；厂商没有返回时省略。各厂商字段差异在 provider 内处理。 */
+  usage?: Usage;
 }
 
 export interface LlmProvider {

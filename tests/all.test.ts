@@ -173,6 +173,24 @@ describe('td all（假 provider 端到端）', () => {
 });
 
 describe('运行记录', () => {
+  it('td deck -o 写到其他文件名时不改动 run.json 的页计划记录，td all 仍判断正确', async () => {
+    const { run, files, out } = setup();
+    await run(new FakeProvider([planText(), slidesText()]));
+    const before = await readRunRecord(out);
+
+    const other = join(out, 'deck-plan-试验.json');
+    const provider = new FakeProvider([slidesText()]);
+    expect(await runDeck([files.plan, '-o', other], captureIo(), { provider })).toBe(0);
+    expect(existsSync(other)).toBe(true);
+    expect((await readRunRecord(out)).deckPlan).toEqual(before.deckPlan);
+
+    // 改教案后，td all 应当判断"页计划未手改"并重新生成，而不是误报两者都改过
+    editJson(files.plan, (p) => (p.boardDesign = '改过'));
+    const r = await run(new FakeProvider([slidesText()]));
+    expect(r.code).toBe(0);
+    expect(r.stderr).toContain('教案已改动，页计划未手改，重新生成');
+  });
+
   it('td plan、td deck 单独运行也写 run.json', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'td-record-'));
     const out = join(dir, 'out');

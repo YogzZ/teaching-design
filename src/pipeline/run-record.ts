@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { z } from 'zod';
+import { UsageTotalSchema } from '../llm/usage.ts';
 
 /**
  * 运行记录 `run.json`：每个生成步骤用了什么模型、方法或模板、哪一版提示词，
@@ -25,6 +26,8 @@ const StepBase = {
   /** 渲染后的系统提示词的指纹：方法、模板、schema、提示词模板任何一处变化都会改变它。 */
   promptSha256: hash,
   attempts: z.number().int().positive(),
+  /** 这一步所有轮次的 token 用量合计。 */
+  usage: UsageTotalSchema.optional(),
   /** 写出的文件内容的指纹；与磁盘上的文件不一致说明被手动改过。 */
   outputSha256: hash,
 };

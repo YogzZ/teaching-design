@@ -2,7 +2,12 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { z } from 'zod';
 import type { GenerateEvent } from '../llm/structured.ts';
-import { generateStructured, type GenerateResult } from '../llm/structured.ts';
+import {
+  generateStructured,
+  GenerationFailedError,
+  totalUsage,
+  type GenerateResult,
+} from '../llm/structured.ts';
 import type { LlmProvider } from '../llm/types.ts';
 import { checkConstraints, renderConstraints } from '../methods/constraints.ts';
 import type { Method } from '../methods/load.ts';
@@ -12,6 +17,7 @@ import type { LessonInput } from '../schema/lesson-input.ts';
 import { LessonPlanSchema, parseLessonPlan, type LessonPlan } from '../schema/lesson-plan.ts';
 import type { Material } from './lesson-input.ts';
 import { sha256, updateRunRecord } from './run-record.ts';
+import { appendUsageLog, type UsageLogContext } from './usage-log.ts';
 
 /** 步骤①：课题信息 + 教学方法 → 教案 lesson-plan.json。 */
 
@@ -129,6 +135,8 @@ export interface GenerateLessonPlanOptions {
   onEvent?: (event: GenerateEvent) => void;
   /** 便于测试固定时间。 */
   now?: () => Date;
+  /** 用量日志（usage.jsonl）的路径；不给就不写。 */
+  usageLogPath?: string;
 }
 
 export interface GenerateLessonPlanResult extends GenerateResult<LessonPlan> {
@@ -144,19 +152,31 @@ export async function generateLessonPlan(
   const stamp = (options.now?.() ?? new Date()).toISOString().replace(/[:.]/g, '-');
   const attemptsDir = join(outDir, 'attempts', stamp);
 
-  const result = await generateStructured({
-    provider: options.provider,
-    label: 'lesson-plan',
-    system,
-    user,
-    schema: LessonPlanSchema,
-    parse: parseLessonPlan,
-    check: (plan) => checkLessonPlan(plan, input, materials, method),
-    attemptsDir,
-    ...(options.maxAttempts === undefined ? {} : { maxAttempts: options.maxAttempts }),
-    ...(options.signal ? { signal: options.signal } : {}),
-    ...(options.onEvent ? { onEvent: options.onEvent } : {}),
-  });
+  const log: UsageLogContext | undefined = options.usageLogPath
+    ? {
+        path: options.usageLogPath,
+        step: 'lesson-plan',
+        outDir,
+        model: options.provider.id,
+        ...(options.now ? { now: options.now } : {}),
+      }
+    : undefined;
+
+  const result = await withUsageLog(log, () =>
+    generateStructured({
+      provider: options.provider,
+      label: 'lesson-plan',
+      system,
+      user,
+      schema: LessonPlanSchema,
+      parse: parseLessonPlan,
+      check: (plan) => checkLessonPlan(plan, input, materials, method),
+      attemptsDir,
+      ...(options.maxAttempts === undefined ? {} : { maxAttempts: options.maxAttempts }),
+      ...(options.signal ? { signal: options.signal } : {}),
+      ...(options.onEvent ? { onEvent: options.onEvent } : {}),
+    }),
+  );
 
   await mkdir(outDir, { recursive: true });
   const planPath = join(outDir, LESSON_PLAN_FILE);
@@ -170,10 +190,31 @@ export async function generateLessonPlan(
       promptSha256: sha256(system),
       inputSha256: sha256(user),
       attempts: result.attempts.length,
+      usage: totalUsage(result.attempts),
       outputSha256: sha256(text),
     },
   });
   return { ...result, planPath, attemptsDir };
+}
+
+/**
+ * 运行生成，成功或校验失败都把每一轮的用量写进日志（失败的轮次同样花了 token）。
+ * 网络错误没有拿到输出，也就没有用量可记。
+ */
+export async function withUsageLog<T>(
+  log: UsageLogContext | undefined,
+  run: () => Promise<GenerateResult<T>>,
+): Promise<GenerateResult<T>> {
+  try {
+    const result = await run();
+    if (log) await appendUsageLog(log, result.attempts, true);
+    return result;
+  } catch (error) {
+    if (log && error instanceof GenerationFailedError) {
+      await appendUsageLog(log, error.attempts, false);
+    }
+    throw error;
+  }
 }
 
 /** 文件名里不能用的字符（含控制字符）。 */

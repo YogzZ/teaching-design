@@ -51,3 +51,5 @@ materials:
 | `predict-observe-explain`      | 探究课（预测—观察—解释） | 理科现象探究、针对错误认识 |
 | `zone-of-proximal-development` | 习题课（最近发展区）     | 练习课、复习课             |
 | `feynman-learning`             | 费曼学习法               | 概念理解、让学生讲清楚     |
+
+Token 用量：`td plan`、`td deck`、`td all` 结束时显示每一步的输入、输出 token 和调用次数（含被退回重写的轮次）。每步合计写进 `out/<课题>/run.json`，每次调用另追加一行到当前目录的 `out/usage.jsonl`。厂商没有返回用量时显示"未知"。

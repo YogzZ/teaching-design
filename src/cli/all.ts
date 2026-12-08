@@ -3,7 +3,8 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { join, relative, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { LlmConfigError, type LlmProvider } from '../llm/index.ts';
-import { formatIssues, GenerationFailedError } from '../llm/structured.ts';
+import { formatIssues, GenerationFailedError, totalUsage } from '../llm/structured.ts';
+import { sumTotals, type UsageTotal } from '../llm/usage.ts';
 import { DEFAULT_METHOD_ID, loadMethod, MethodError } from '../methods/load.ts';
 import { checkDeckPlan, DECK_PLAN_FILE, generateDeckPlan } from '../pipeline/deck-plan.ts';
 import { InputError, loadLessonInput } from '../pipeline/lesson-input.ts';
@@ -18,7 +19,14 @@ import { parseLessonPlan, type LessonPlan } from '../schema/lesson-plan.ts';
 import { DECK_PPTX_FILE } from './deck.ts';
 import { LESSON_PLAN_DOCX_FILE } from './docx.ts';
 import { EXIT, type Io } from './io.ts';
-import { parseMaxAttempts, progress, resolveProvider, type LlmDeps } from './llm.ts';
+import {
+  parseMaxAttempts,
+  progress,
+  resolveProvider,
+  usageLine,
+  usageLogPath,
+  type LlmDeps,
+} from './llm.ts';
 
 const USAGE =
   '用法：td all <lesson.yml> [-o, --out <目录>] [-m, --method <方法>] [-t, --template <模板>] [--max-attempts <n>] [--force]\n';
@@ -206,21 +214,35 @@ export async function runAll(args: string[], io: Io, deps: LlmDeps = {}): Promis
   const deckPath = join(outDir, DECK_PLAN_FILE);
   const results: string[] = [];
   const attempts = maxAttempts.value === undefined ? {} : { maxAttempts: maxAttempts.value };
+  const usageLog = { usageLogPath: usageLogPath(cwd) };
+  const usages: [string, UsageTotal][] = [];
+  /** 结束时（成功或失败）列出本次每一步的用量和合计。 */
+  const reportUsage = () => {
+    if (usages.length === 0) return;
+    const lines = usages.map(([label, u]) => usageLine(label, u));
+    if (usages.length > 1) lines.push(usageLine('合计', sumTotals(usages.map(([, u]) => u))));
+    io.err(lines.map((l) => `${l}\n`).join(''));
+  };
 
   try {
     // ① 教案
     let plan: LessonPlan;
     let planSha: string;
     if (generateLesson && provider) {
-      await generateLessonPlan({
+      const generated = await generateLessonPlan({
         input: lesson.input,
         materials: lesson.materials,
         method,
         provider,
         outDir,
         ...attempts,
+        ...usageLog,
         onEvent: progress(io, '教案'),
+      }).catch((error: unknown) => {
+        if (error instanceof GenerationFailedError) usages.push(['教案', error.usage]);
+        throw error;
       });
+      usages.push(['教案', totalUsage(generated.attempts)]);
       ({ plan, sha: planSha } = await readLessonPlan(planPath));
       results.push(`教案：已生成 ${show(planPath)}`);
     } else if (existingLesson) {
@@ -247,8 +269,13 @@ export async function runAll(args: string[], io: Io, deps: LlmDeps = {}): Promis
         outPath: deckPath,
         lessonPlanSha256: planSha,
         ...attempts,
+        ...usageLog,
         onEvent: progress(io, '页计划'),
+      }).catch((error: unknown) => {
+        if (error instanceof GenerationFailedError) usages.push(['页计划', error.usage]);
+        throw error;
       });
+      usages.push(['页计划', totalUsage(result.attempts)]);
       deck = result.deck;
       deckTemplate = template;
       results.push(`页计划：已生成 ${show(deckPath)}（${String(deck.slides.length)} 页）`);
@@ -277,9 +304,11 @@ export async function runAll(args: string[], io: Io, deps: LlmDeps = {}): Promis
     results.push(`PPT：已导出 ${show(pptxPath)}`);
 
     io.out(results.map((r) => `${r}\n`).join(''));
+    reportUsage();
     return EXIT.ok;
   } catch (error) {
     if (results.length > 0) io.out(results.map((r) => `${r}\n`).join(''));
+    reportUsage();
     if (error instanceof GenerationFailedError || error instanceof StopError) {
       io.err(`${error.message}\n`);
     } else if (error instanceof TemplateError) {

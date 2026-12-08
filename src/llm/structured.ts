@@ -6,6 +6,7 @@ import { safeParseZh, type Issue, type ParseResult } from '../schema/issues.ts';
 import { parseJsonResponse } from './json-repair.ts';
 import { withNetworkRetry, type NetworkRetryEvent, type NetworkRetryOptions } from './retry.ts';
 import type { ChatMessage, LlmProvider } from './types.ts';
+import { addUsage, emptyTotal, type Usage, type UsageTotal } from './usage.ts';
 
 /**
  * 通用的"生成-校验-重试"循环。
@@ -49,6 +50,13 @@ export interface AttemptRecord {
   raw: string;
   issues: Issue[];
   rawPath?: string;
+  /** 这一轮的 token 用量；厂商未返回时省略。 */
+  usage?: Usage;
+}
+
+/** 所有轮次的用量合计，包括未通过校验被退回的轮次。 */
+export function totalUsage(attempts: readonly AttemptRecord[]): UsageTotal {
+  return attempts.reduce((total, a) => addUsage(total, a.usage), emptyTotal());
 }
 
 export interface GenerateResult<T> {
@@ -61,6 +69,8 @@ export class GenerationFailedError extends Error {
   readonly label: string;
   readonly attempts: AttemptRecord[];
   readonly attemptsDir: string | undefined;
+  /** 失败之前已经花掉的用量。 */
+  readonly usage: UsageTotal;
 
   constructor(label: string, attempts: AttemptRecord[], attemptsDir: string | undefined) {
     const last = attempts.at(-1)?.issues ?? [];
@@ -72,6 +82,7 @@ export class GenerationFailedError extends Error {
     this.label = label;
     this.attempts = attempts;
     this.attemptsDir = attemptsDir;
+    this.usage = totalUsage(attempts);
   }
 }
 
@@ -130,7 +141,12 @@ export async function generateStructured<T>(
       },
     );
 
-    const record: AttemptRecord = { attempt, raw: result.text, issues: [] };
+    const record: AttemptRecord = {
+      attempt,
+      raw: result.text,
+      issues: [],
+      ...(result.usage ? { usage: result.usage } : {}),
+    };
     attempts.push(record);
     if (attemptsDir) {
       record.rawPath = join(attemptsDir, `${label}-${String(attempt)}.txt`);

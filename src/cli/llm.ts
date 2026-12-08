@@ -2,6 +2,8 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { createProvider, loadLlmConfig, type LlmProvider } from '../llm/index.ts';
 import { formatIssues, type GenerateEvent } from '../llm/structured.ts';
+import { formatUsage, type UsageTotal } from '../llm/usage.ts';
+import { USAGE_LOG_FILE } from '../pipeline/usage-log.ts';
 import type { Io } from './io.ts';
 
 /** 需要调用模型的命令共用的依赖与辅助函数。 */
@@ -54,4 +56,13 @@ export function progress(io: Io, what: string) {
         break;
     }
   };
+}
+
+/** 用量日志放在当前目录的 out/usage.jsonl，不论 --out 指向哪里，都汇总在一处。 */
+export function usageLogPath(cwd: string): string {
+  return join(cwd, 'out', USAGE_LOG_FILE);
+}
+
+export function usageLine(label: string, usage: UsageTotal): string {
+  return `用量（${label}）：${formatUsage(usage)}`;
 }

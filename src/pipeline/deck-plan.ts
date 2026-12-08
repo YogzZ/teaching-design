@@ -1,7 +1,12 @@
 import { mkdir, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { z } from 'zod';
-import { generateStructured, type GenerateEvent, type GenerateResult } from '../llm/structured.ts';
+import {
+  generateStructured,
+  totalUsage,
+  type GenerateEvent,
+  type GenerateResult,
+} from '../llm/structured.ts';
 import type { LlmProvider } from '../llm/types.ts';
 import { renderPrompt } from '../prompts/load.ts';
 import {
@@ -13,7 +18,9 @@ import {
 } from '../schema/deck-plan.ts';
 import type { Layout, Slot, Template } from '../schema/layout.ts';
 import type { LessonPlan } from '../schema/lesson-plan.ts';
+import { withUsageLog } from './lesson-plan.ts';
 import { sha256, updateRunRecord } from './run-record.ts';
+import type { UsageLogContext } from './usage-log.ts';
 
 /** 步骤②：教案 → 页计划 deck-plan.json。 */
 
@@ -111,6 +118,8 @@ export interface GenerateDeckPlanOptions {
   signal?: AbortSignal;
   onEvent?: (event: GenerateEvent) => void;
   now?: () => Date;
+  /** 用量日志（usage.jsonl）的路径；不给就不写。 */
+  usageLogPath?: string;
 }
 
 export interface GenerateDeckPlanResult extends GenerateResult<{ slides: SlidePlan[] }> {
@@ -127,37 +136,54 @@ export async function generateDeckPlan(
   const attemptsDir = join(outPath, '..', 'attempts', stamp);
   const objectiveIds = plan.objectives.map((o) => o.id);
 
-  const result = await generateStructured({
-    provider: options.provider,
-    label: 'deck-plan',
-    system,
-    user,
-    schema: slidesSchema(template) as z.ZodType<{ slides: SlidePlan[] }>,
-    parse: (value) => parseSlides(template, value),
-    check: ({ slides }) => checkSlides(slides, template, plan.phases, objectiveIds),
-    attemptsDir,
-    ...(options.maxAttempts === undefined ? {} : { maxAttempts: options.maxAttempts }),
-    ...(options.signal ? { signal: options.signal } : {}),
-    ...(options.onEvent ? { onEvent: options.onEvent } : {}),
-  });
+  const log: UsageLogContext | undefined = options.usageLogPath
+    ? {
+        path: options.usageLogPath,
+        step: 'deck-plan',
+        outDir: join(outPath, '..'),
+        model: options.provider.id,
+        ...(options.now ? { now: options.now } : {}),
+      }
+    : undefined;
+
+  const result = await withUsageLog(log, () =>
+    generateStructured({
+      provider: options.provider,
+      label: 'deck-plan',
+      system,
+      user,
+      schema: slidesSchema(template) as z.ZodType<{ slides: SlidePlan[] }>,
+      parse: (value) => parseSlides(template, value),
+      check: ({ slides }) => checkSlides(slides, template, plan.phases, objectiveIds),
+      attemptsDir,
+      ...(options.maxAttempts === undefined ? {} : { maxAttempts: options.maxAttempts }),
+      ...(options.signal ? { signal: options.signal } : {}),
+      ...(options.onEvent ? { onEvent: options.onEvent } : {}),
+    }),
+  );
 
   const deck = assembleDeckPlan(plan, template, result.value.slides);
   const dir = join(outPath, '..');
   await mkdir(dir, { recursive: true });
   const text = JSON.stringify(deck, null, 2) + '\n';
   await writeFile(outPath, text);
-  await updateRunRecord(dir, {
-    deckPlan: {
-      generatedAt: (options.now?.() ?? new Date()).toISOString(),
-      model: options.provider.id,
-      template: template.id,
-      promptSha256: sha256(system),
-      ...(options.lessonPlanSha256 === undefined
-        ? {}
-        : { lessonPlanSha256: options.lessonPlanSha256 }),
-      attempts: result.attempts.length,
-      outputSha256: sha256(text),
-    },
-  });
+  // run.json 的 deckPlan 记录描述的是该目录下的 deck-plan.json（td all 据此判断是否过期）。
+  // 用 -o 写到其他文件名时不更新它，否则 td all 会拿别的文件的指纹去比对。用量照常写进 usage.jsonl。
+  if (basename(outPath) === DECK_PLAN_FILE) {
+    await updateRunRecord(dir, {
+      deckPlan: {
+        generatedAt: (options.now?.() ?? new Date()).toISOString(),
+        model: options.provider.id,
+        template: template.id,
+        promptSha256: sha256(system),
+        ...(options.lessonPlanSha256 === undefined
+          ? {}
+          : { lessonPlanSha256: options.lessonPlanSha256 }),
+        attempts: result.attempts.length,
+        usage: totalUsage(result.attempts),
+        outputSha256: sha256(text),
+      },
+    });
+  }
   return { ...result, deck, attemptsDir };
 }

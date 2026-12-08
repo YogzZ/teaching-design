@@ -18,7 +18,7 @@
 | M6 一键流程与修改重跑        | `td all`                    | 已完成                                     |
 | M7 ChatGPT 订阅接入          | `td login chatgpt`          | 未开始                                     |
 | M8 更多教学方法              | `--method <id>`             | 部分完成（4 个方法，待真实模型验收）       |
-| M9 Token 用量记录            | 各命令输出用量              | 未开始                                     |
+| M9 Token 用量记录            | 各命令输出用量              | 进行中（待与 OpenAI 后台对照）             |
 | M10 自动评测                 | `td eval`                   | 未开始                                     |
 
 ## M0 工程骨架
@@ -173,6 +173,10 @@
 - 不做额度上限或费用换算（价格随厂商变化），以后需要再加。
 
 **验收**：假 provider 返回固定用量，测试覆盖多轮累计、厂商未返回用量、`run.json` 与 `usage.jsonl` 内容；用真实模型跑一次，与 OpenAI 后台的用量对照。
+
+**实现说明**：用量在 `src/llm/usage.ts`，openai-compatible 从 `usage.prompt_tokens`、`completion_tokens`、`prompt_tokens_details.cached_tokens`、`completion_tokens_details.reasoning_tokens` 读取。与 OpenMAIC 不同，厂商没返回的项记为未知而不是 0；合计时任一次未知，该项合计也为未知。`usage.jsonl` 固定写在当前目录的 `out/usage.jsonl`（不随 `--out` 变化，便于汇总），校验失败、被退回的轮次和最终失败的生成都记录。网络错误没有拿到响应，不计入。测试改为在临时目录中运行（`tests/setup.ts`），避免写进仓库的 `out/`。
+
+真实调用（2026-12-08 10:15 UTC，gpt-6-luna，HSK3 第一课页计划）：输入 10,930 / 输出 4,078 token（推理 1,469，缓存命中 0），命令行、`run.json`、`usage.jsonl` 三处一致；待用户与 OpenAI 后台对照。验证时发现并修复：`td deck -o` 写到非默认文件名时会覆盖 `run.json` 中 `deck-plan.json` 的生成记录，导致 `td all` 误判；现在只在写 `deck-plan.json` 时更新记录。
 
 ## M10 自动评测
 
