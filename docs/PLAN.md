@@ -1,0 +1,135 @@
+# 实施计划
+
+设计原则与约定见 [AGENTS.md](../AGENTS.md)。本文件记录分阶段的实施步骤、验收标准和待定问题。完成一个阶段后更新这里的状态。
+
+## 总体思路
+
+先跑通"教案"这一条线（M0–M4），确认教案质量后再做 PPT（M5），最后补 ChatGPT 订阅接入和更多教学方法。每个阶段结束时都有一个能运行的命令。
+
+| 阶段 | 产出命令 | 状态 |
+|---|---|---|
+| M0 工程骨架 | `td --help` | 未开始 |
+| M1 教案 schema 与规则检查 | `td check lesson-plan.json` | 未开始 |
+| M2 模型接入层 | （内部） | 未开始 |
+| M3 生成教案 + 第一个教学方法 | `td plan` | 未开始 |
+| M4 教案导出 Word | `td docx` | 未开始 |
+| M5 版式、页计划与 PPT 导出 | `td deck`、`td pptx` | 未开始 |
+| M6 一键流程与修改重跑 | `td all` | 未开始 |
+| M7 ChatGPT 订阅接入 | `td login chatgpt` | 未开始 |
+| M8 更多教学方法 | `--method <id>` | 未开始 |
+
+## M0 工程骨架
+
+- pnpm + TypeScript（strict, ESM）+ vitest + eslint + prettier，Node.js LTS。
+- 按 AGENTS.md 建立 `src/` 目录结构，CLI 入口 `td`（用 `commander` 或 Node 自带 `parseArgs`，选依赖少的）。
+- 脚本：`pnpm typecheck`、`pnpm lint`、`pnpm test`、`pnpm td`。把这些命令补进 AGENTS.md。
+
+**验收**：三项检查通过；`pnpm td --help` 输出子命令列表。
+
+## M1 教案 schema 与规则检查
+
+用 zod 定义 `LessonPlan`。通用字段：
+
+- 基本信息：课题、学段、年级、学科、课时（分钟）、教材版本（可空，不得编造）。
+- 授课语言说明：授课语言与术语处理（如"中文授课，Python 等术语保留英文"）。英语课、双语术语时决定 PPT 用什么语言。思路来自 OpenMAIC 的 `languageDirective`。
+- 学情分析、教学目标 `Objective[]`（id、表述、对应素养维度，可空）。
+- 重点、难点（各自关联目标 id）。
+- 教学环节 `Phase[]`：id、名称、时长、教师活动、学生活动、设计意图、评价方式（关联目标 id）、需要的资源。
+- 板书设计、作业（分层可选）、差异化支持（支架与拓展）。
+
+方法相关字段放在可选分组里，由方法的规则决定是否必填：
+
+- 真实情境 `authenticContext`、表现性任务 `performanceTask`（核心素养、UbD 共用）。
+- 大概念、基本问题（UbD）。
+
+规则 `Constraints` 同样用 zod 定义，先支持这几类：
+
+- 各环节时长之和等于课时（允许 ±N 分钟）。
+- 每个目标至少被一个环节的评价方式引用。
+- 环节数量范围；首个、末个环节的类型。
+- 指定的可选分组必须存在。
+- 目标表述禁用词（如"了解""掌握""培养"，核心素养方法要求可观察的动词）。
+
+规范化策略参考 `outline-schema.ts`：对模型输出的小瑕疵宽松（多余字段丢弃、`null` 视为缺省），只在结构关键处严格（id、引用关系、时长）；对已规范化的数据再规范化一次结果不变。
+
+规则要能渲染成给模型看的中文条目（模式参考 `reference/openmaic/code/generation/skills-loader-and-constraints.ts` 的 `renderConstraints`），也能对 JSON 逐条检查并返回具体错误位置。
+
+手写一份样例教案 `tests/fixtures/` 作为测试基准，建议用"初二物理·浮力"。
+
+**验收**：`td check` 对样例通过；对故意改坏的样例逐条报出错误；单元测试覆盖每类规则。
+
+## M2 模型接入层
+
+- `src/llm/` 定义接口：输入系统提示词、用户提示词、期望的 zod schema，输出解析好的对象。
+- 实现 `openai-compatible` provider（官方 `openai` SDK，配置 `baseURL`）。
+- 实现假 provider，供测试使用。
+- 通用的"生成-校验-重试"循环：解析失败先用 jsonrepair 修复（移植 `json-repair.ts`）；schema 或规则不通过时，把错误列表附在下一轮请求里重试；超过次数后报错，并把每一轮的原始输出写进 `out/<run>/attempts/`，便于排查。
+- 不依赖各家的原生 structured output（各厂商支持程度不一）；provider 可以选择开启，但对 pipeline 透明。
+- 网络层的退避重试（429、5xx 等）与"校验失败重试"分开，前者移植 `generation-retry.ts`。
+- 启动前检查配置：缺 `baseURL`、key、model 时直接报错。
+
+**验收**：用假 provider 测试"第一次输出残缺 JSON → 修复成功""第一次违反规则 → 第二次通过""始终失败 → 报错并保留中间产物"三种路径。
+
+## M3 生成教案 + 第一个教学方法
+
+- 移植 `k12-core-literacy-planning` 到 `methods/core-literacy/`：保留"学习契约（学生做 X → 让素养 Y 可见 → 通过证据 Z）"、真实情境贯穿、学段差异、学科指南等内容；删掉 OpenMAIC 的页面类型和工具；改为要求填写 LessonPlan 字段；编写对应的 `constraints.json`。
+- 提示词模板 `src/prompts/lesson-plan/`：借用 `requirements-to-outlines` 里的教学设计原则和默认假设规则；老师资料用分隔标记包住。
+- 输入：命令行参数或一个 `lesson.yml`（课题、学段、学科、课时、方法、资料文件路径、学情备注）。第一版资料只支持 .txt/.md；PDF、Word 放到以后（见"以后"一节）。
+- 输出：`out/<课题>/lesson-plan.json`。
+
+**验收**：假 provider 端到端测试通过；用真实模型跑 2–3 个课题（需要用户提供，见待定问题），用户审阅后认可质量。根据审阅意见改提示词或规则，不改输出。
+
+## M4 教案导出 Word
+
+- `src/render/docx/`，用 `docx` 库（参考 `reference/openmaic/code/export/use-export-script.ts`）。
+- 版面：标题与基本信息表、目标、重难点、学情、教学过程表格（环节/时长/教师活动/学生活动/设计意图）、板书、作业。
+- 格式先做一种常见的学校教案样式，样式参数集中放在一个文件里，方便以后调整。
+
+**验收**：生成的 .docx 能用 Word/WPS 打开；测试检查表格行数与环节数一致。
+
+## M5 版式、页计划与 PPT 导出
+
+- **版式**：`templates/default/` 用 pptxgenjs 的 slide master 定义 8 种左右版式（封面、目标、问题情境、讲解、图文、对比、活动步骤、练习、小结）。每个版式声明槽位和容量（中文字数、条数上限）。
+- **槽位容量**：按 `slide-content/system.md` 的规则估算，每行字数 = (槽宽 − 20) / 字号，实际使用不超过 75%；每条要点不超过约 30 个汉字。
+- **DeckPlan schema**：每页包含版式 id、槽位内容、讲稿（写进备注）、`phaseId`、`objectiveIds`。
+- **步骤②**：教案 → 页计划。规则包括：每个环节至少一页；每页引用的 phase、objective 必须存在；槽位文字不超容量；练习页必须带题目（答案进备注）。内容原则借用 `slide-content/system.md` 开头的"上屏/进讲稿"部分：屏幕上放关键词、数据、定义、公式；口语化句子、过渡语进讲稿；页面上不写"老师提醒你"之类署名老师的内容。
+- **步骤③**：页计划 → .pptx。公式用移植的 `latex-to-omml.ts`。
+- 图片：第一版只支持占位框加文字说明（"此处放置：轮船照片"），不生成图片。
+
+**验收**：样例教案生成的 PPT 页数、备注、版式都正确；PowerPoint/WPS 打开无修复提示；用户审阅一份真实生成的 PPT。
+
+## M6 一键流程与修改重跑
+
+- `td all lesson.yml` 依次跑 ①②③ 和 docx。
+- 老师修改 `lesson-plan.json` 后，`td deck` 和 `td pptx` 只重跑后续步骤；修改 `deck-plan.json` 后只重跑渲染。
+- 每次运行在输出目录记录所用模型、方法、提示词版本，便于对比。
+
+## M7 ChatGPT 订阅接入
+
+- 参考 `reference/openmaic/code/chatgpt-plan/`，改写为本地版：`td login chatgpt` 起本机回调端口完成 OAuth（PKCE），token 存 `~/.config/teaching-design/`（0600），自动刷新，`td logout chatgpt` 吊销。
+- provider 通过 Responses API 调用，额度用尽、需重新登录等错误给出明确提示。
+- **开工前先确认**：OpenMAIC 用的动态客户端注册（`dynamic_agent_client`）对第三方本地工具是否同样开放，以及 OpenAI 当前的使用条款。不满足就暂缓本阶段，告知用户。
+
+## M8 更多教学方法
+
+按需移植：`understanding-by-design`、`predict-observe-explain`、`zone-of-proximal-development`、`feynman-learning`、`long-form-sitting`（多课时）、`curriculum-planner`（单元教案，需要扩展 schema，单独规划）。每个方法附带规则和至少一个样例测试。
+
+## 质量评估（与 M3 同步开始，持续使用）
+
+- `eval/`：一组固定课题（覆盖学段、学科）+ 每条的期望描述 + 评审标准（如：目标是否可观察、真实情境是否贯穿、评价是否与任务同构、时长是否合理）。
+- 模型评审打分，输出 Markdown 报告；结构参考 `reference/openmaic/eval/outline-language/`。模型评审只作参考，最终以用户人工审阅为准。
+- 改提示词或规则前后各跑一次，对比报告。
+- 新教学方法上线前按 `reference/openmaic/eval/validation-protocols/` 的方式写验证记录。
+
+## 以后（未排期）
+
+- **PDF/Word 教材输入**：PDF 用 `unpdf` 提取文本，数理化等需要公式、表格的教材接 MinerU；用 `noise-removal.ts` 的思路去掉页眉页脚；整本教材先用 `material-chapters` 提示词识别章节，让老师选章节后再生成。
+- **个人教学风格**：参考 `teacher-style-clone` 和 `build-personal-skill`，从老师自己的旧教案、PPT 提炼风格，每条结论附原文证据，经老师确认后保存为个人方法。
+- **读取旧 PPT**：OpenMAIC 的导入器只能在浏览器里运行，需另选 Node 库。
+
+## 待定问题
+
+1. **测试课题**：M3 需要 2–3 个真实课题（学段、学科、课时、教材版本），最好是你熟悉、能判断好坏的。
+2. **教案格式**：学校有没有规定的教案模板？有的话 M4 按它来。
+3. **PPT 模板**：先用内置版式。是否需要支持套用学校的 .pptx 模板？这会改变 M5 的实现方式（读取已有母版而不是代码定义），建议 M5 之后再决定。
+4. **默认方法**：计划先做"核心素养"，因为它对应国内课标，且和 UbD 共用真实情境、表现性任务两组字段。如果你更常用 UbD，可以对调。
