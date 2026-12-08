@@ -1,12 +1,16 @@
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { z } from 'zod';
 import { generateStructured, totalUsage, type GenerateEvent } from '../llm/structured.ts';
 import type { LlmProvider } from '../llm/types.ts';
 import type { UsageTotal } from '../llm/usage.ts';
-import type { Material } from '../pipeline/lesson-input.ts';
-import { renderMaterials, withUsageLog } from '../pipeline/lesson-plan.ts';
+import { renderMaterials, type Material } from '../pipeline/lesson-input.ts';
+import { withUsageLog } from '../pipeline/usage-log.ts';
 import { renderPrompt } from '../prompts/load.ts';
+import { DEFAULT_TEMPLATE_ID, TEMPLATES_DIR } from '../render/pptx/template.ts';
+import { templateIdOf } from '../schema/deck-plan.ts';
 import type { Issue } from '../schema/issues.ts';
+import { parseTemplate, type Template } from '../schema/layout.ts';
 import type { Expectation } from './cases.ts';
 import type { RubricItem } from './rubric.ts';
 
@@ -83,6 +87,35 @@ function renderItems(items: RubricItem[], focus: readonly string[]): string {
 const escapeClosing = (value: string, tag: string) =>
   value.replace(new RegExp(`</(${tag})`, 'gi'), '<\\/$1');
 
+export function renderNotesOnlySlots(template: Template): string {
+  const lines = template.layouts.flatMap((layout) =>
+    layout.slots
+      .filter((slot) => slot.kind === 'text' && slot.target === 'notes')
+      .map(
+        (slot) =>
+          `  - 版式「${layout.name}」（\`${layout.id}\`）的「${slot.label}」（\`slots.${slot.id}\`）仅写入演讲者备注，**不会显示在学生屏幕上**`,
+      ),
+  );
+  return lines.length > 0 ? lines.join('\n') : '  - （当前模板没有仅写入备注的槽位）';
+}
+
+function resolveNotesOnlySlots(deckPlan: unknown): string {
+  const candidateId = templateIdOf(deckPlan) ?? DEFAULT_TEMPLATE_ID;
+  for (const id of [candidateId, DEFAULT_TEMPLATE_ID]) {
+    if (!/^[a-z0-9-]+$/.test(id)) continue;
+    try {
+      const json: unknown = JSON.parse(
+        readFileSync(join(TEMPLATES_DIR, id, 'template.json'), 'utf8'),
+      );
+      const parsed = parseTemplate(json);
+      if (parsed.ok) return renderNotesOnlySlots(parsed.value);
+    } catch {
+      // ignore missing/invalid template; fall through
+    }
+  }
+  return '  - （未能读取模板，无法列出仅写入备注的槽位）';
+}
+
 export interface JudgeInput {
   items: RubricItem[];
   expect: Expectation;
@@ -91,6 +124,7 @@ export interface JudgeInput {
   materials: Material[];
   lessonPlan: unknown;
   deckPlan: unknown;
+  notesOnlySlots?: string;
 }
 
 export function buildJudgePrompts(input: JudgeInput): { system: string; user: string } {
@@ -101,6 +135,7 @@ export function buildJudgePrompts(input: JudgeInput): { system: string; user: st
       summary: expect.summary,
       mustHave: expect.mustHave.map((m, i) => `- H${String(i + 1)}：${m}`).join('\n'),
       redFlags: expect.redFlags.map((r, i) => `- R${String(i + 1)}：${r}`).join('\n'),
+      notesOnlySlots: input.notesOnlySlots ?? resolveNotesOnlySlots(input.deckPlan),
       schema: JSON.stringify(z.toJSONSchema(JudgementSchema, { io: 'input' }), null, 2),
     }),
     user: renderPrompt('eval-judge/user', {

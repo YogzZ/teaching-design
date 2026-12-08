@@ -40,33 +40,82 @@ function stripReasoningPrefix(response: string): string {
   return trimmed.slice(last.index + last[0].length).trim();
 }
 
+function isJsonObjectOrArray(value: unknown): value is Record<string, unknown> | unknown[] {
+  return typeof value === 'object' && value !== null;
+}
+
 function parseCandidate(response: string): unknown {
   const cleaned = response.trim();
 
-  // 1. markdown 代码块（可能有多个）
-  for (const match of cleaned.matchAll(/```(?:json)?\s*([\s\S]*?)```/g)) {
-    const extracted = (match[1] ?? '').trim();
+  // 1. markdown 代码块：先精确匹配或贪婪匹配最外层围栏（防止 JSON 字符串内部的 ``` 提前截断），再逐块尝试修复
+  const blocks = [...cleaned.matchAll(/```(?:json)?\s*([\s\S]*?)```/g)].map((m) =>
+    (m[1] ?? '').trim(),
+  );
+  for (const extracted of blocks) {
+    if (extracted.startsWith('{') || extracted.startsWith('[')) {
+      const exact = tryParse(extracted);
+      if (isJsonObjectOrArray(exact)) return exact;
+    }
+  }
+  const outer = /```(?:json)?\s*\r?\n([\s\S]*)\r?\n```/.exec(cleaned);
+  if (outer?.[1] !== undefined) {
+    const extracted = outer[1].trim();
     if (extracted.startsWith('{') || extracted.startsWith('[')) {
       const result = tryParseJson(extracted);
-      if (typeof result === 'object' && result !== null) return result;
+      if (isJsonObjectOrArray(result)) return result;
+    }
+  }
+  for (const extracted of blocks) {
+    if (extracted.startsWith('{') || extracted.startsWith('[')) {
+      const result = tryParseJson(extracted);
+      if (isJsonObjectOrArray(result)) return result;
     }
   }
 
-  // 2. 正文里第一个括号配对完整的 JSON 结构；配不齐（输出被截断）时取第一个括号到末尾
-  const start = firstBracket(cleaned);
-  if (start !== undefined) {
-    const extracted = extractBalanced(cleaned, start) ?? cleaned.slice(start);
-    const result = tryParseJson(extracted);
-    if (typeof result === 'object' && result !== null) return result;
+  // 2. 正文里所有括号配对完整的 JSON 结构：先严格解析，避免误把前缀 [注] 修成数组而跳过后面的真实对象
+  const balanced = collectBalanced(cleaned);
+  for (const fragment of balanced) {
+    const exact = tryParse(fragment);
+    if (isJsonObjectOrArray(exact)) return exact;
+  }
+  const objectsFirst = [
+    ...balanced.filter((f) => f.startsWith('{')),
+    ...balanced.filter((f) => f.startsWith('[')),
+  ];
+  for (const fragment of objectsFirst) {
+    const result = tryParseJson(fragment);
+    if (isJsonObjectOrArray(result)) return result;
   }
 
-  // 3. 整段输出
+  // 3. 输出被截断（无完整配对片段）时，取第一个 {（或 [）到末尾尝试修复
+  const start = firstBracket(cleaned);
+  if (start !== undefined) {
+    const result = tryParseJson(cleaned.slice(start));
+    if (isJsonObjectOrArray(result)) return result;
+  }
+
+  // 4. 整段输出
   return tryParseJson(cleaned);
 }
 
 function firstBracket(text: string): number | undefined {
-  const starts = [text.indexOf('['), text.indexOf('{')].filter((i) => i !== -1);
-  return starts.length === 0 ? undefined : Math.min(...starts);
+  const obj = text.indexOf('{');
+  if (obj !== -1) return obj;
+  const arr = text.indexOf('[');
+  return arr === -1 ? undefined : arr;
+}
+
+function collectBalanced(text: string): string[] {
+  const fragments: string[] = [];
+  for (let i = 0; i < text.length; i++) {
+    const char = text[i];
+    if (char !== '{' && char !== '[') continue;
+    const extracted = extractBalanced(text, i);
+    if (extracted === undefined) break; // 遇到未闭合的根括号说明输出被截断，不要拆出其内部子对象
+    fragments.push(extracted);
+    i += extracted.length - 1;
+  }
+  return fragments;
 }
 
 function extractBalanced(text: string, start: number): string | undefined {
@@ -113,9 +162,10 @@ export function tryParseJson(json: string): unknown {
   // 常见问题：字符串里 LaTeX 命令的单反斜杠（\sqrt、\cdot）、截断
   let fixed = repairQuotedPropertyFragments(json);
   fixed = fixed.replace(/"([^"\\]*(?:\\.[^"\\]*)*)"/g, (_match, content: string) => {
-    const escaped = content.replace(/\\([a-zA-Z])/g, (_m, ch: string) =>
-      'bfnrtu'.includes(ch) ? `\\${ch}` : `\\\\${ch}`,
-    );
+    const escaped = content.replace(/\\\\|\\([a-zA-Z])/g, (m, ch: string | undefined) => {
+      if (ch === undefined) return m;
+      return 'bfnrtu'.includes(ch) ? `\\${ch}` : `\\\\${ch}`;
+    });
     return `"${escaped}"`;
   });
   // 上游在这里还有第二遍转义修复，会把上一步已经加倍的反斜杠再加倍，使 LaTeX 修复总是失败，已删去。
@@ -139,13 +189,15 @@ export function tryParseJson(json: string): unknown {
     // 继续下一种
   }
 
-  // 去掉控制字符
-  // eslint-disable-next-line no-control-regex
-  const noControl = json.replace(/[\x00-\x1F\x7F]/g, (char) => {
-    if (char === '\n') return '\\n';
-    if (char === '\r') return '\\r';
-    if (char === '\t') return '\\t';
-    return '';
-  });
+  // 只转义字符串字面量内部的控制字符，不破坏字符串外的 JSON 缩进和换行
+  const noControl = json.replace(/"([^"\\]*(?:\\.[^"\\]*)*)"/g, (m) =>
+    // eslint-disable-next-line no-control-regex
+    m.replace(/[\x00-\x1F\x7F]/g, (char) => {
+      if (char === '\n') return '\\n';
+      if (char === '\r') return '\\r';
+      if (char === '\t') return '\\t';
+      return '';
+    }),
+  );
   return tryParse(noControl);
 }

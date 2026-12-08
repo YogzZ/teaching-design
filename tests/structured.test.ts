@@ -131,7 +131,7 @@ describe('generateStructured', () => {
     });
   });
 
-  it('截断的输出给出明确提示', async () => {
+  it('截断的输出给出明确提示，不被 jsonrepair 静默补全', async () => {
     const provider = {
       id: 'fake',
       complete: () => Promise.resolve({ text: '{"n": [1, 2', truncated: true }),
@@ -141,10 +141,10 @@ describe('generateStructured', () => {
       label: 'demo',
       system: 's',
       user: 'u',
-      schema: z.object({ n: z.string() }),
+      schema: z.object({ n: z.array(z.number()) }),
       maxAttempts: 1,
     }).catch((e: unknown) => e);
-    expect((error as Error).message).toMatch(/截断|n：/);
+    expect((error as Error).message).toContain('截断');
   });
 
   it('参数不合法时在调用模型之前报错', async () => {

@@ -138,6 +138,21 @@ describe('openai-compatible 解析用量', () => {
     expect((await provider.complete(request)).usage).toEqual({ inputTokens: 10, outputTokens: 2 });
   });
 
+  it('支持 DeepSeek 等顶层 prompt_cache_hit_tokens 字段', async () => {
+    const provider = new OpenAICompatibleProvider(config, {
+      fetch: respond({
+        prompt_tokens: 1000,
+        completion_tokens: 100,
+        prompt_cache_hit_tokens: 768,
+      }),
+    });
+    expect((await provider.complete(request)).usage).toEqual({
+      inputTokens: 1000,
+      outputTokens: 100,
+      cachedInputTokens: 768,
+    });
+  });
+
   it('没有返回 usage 时为 undefined', async () => {
     const provider = new OpenAICompatibleProvider(config, { fetch: respond(undefined) });
     const result = await provider.complete(request);
@@ -238,6 +253,26 @@ describe('命令行：显示、run.json、usage.jsonl', () => {
     ).toBe(1);
     expect(io.stderr).toContain('用量（教案）：输入 9,000 / 输出 100 token，共 1 次调用');
     expect(readLog(cwd)).toEqual([expect.objectContaining({ passed: false, inputTokens: 9000 })]);
+  });
+
+  it('首轮校验失败后第 2 轮遇到网络错误，仍记录并显示首轮已花费的用量', async () => {
+    const cwd = tempDir();
+    const unauthorized = Object.assign(new Error('401 Unauthorized'), { status: 401 });
+    const provider = new FakeProvider([
+      { text: '不是 JSON', usage: { inputTokens: 5000, outputTokens: 80 } },
+      unauthorized,
+    ]);
+    const io = captureIo();
+    expect(
+      await runPlan([fixturePath('buoyancy/lesson.yml'), '-o', 'out/neterr'], io, {
+        provider,
+        cwd,
+      }),
+    ).toBe(1);
+    expect(io.stderr).toContain('用量（教案）：输入 5,000 / 输出 80 token，共 1 次调用');
+    expect(readLog(cwd)).toEqual([
+      expect.objectContaining({ step: 'lesson-plan', passed: false, inputTokens: 5000 }),
+    ]);
   });
 
   it('td deck：显示用量并追加到同一个 usage.jsonl', async () => {

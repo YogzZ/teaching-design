@@ -72,9 +72,13 @@ function toUsage(raw: OpenAI.CompletionUsage | null | undefined): Usage | undefi
     const v = count(value);
     if (v !== undefined) usage[key] = v;
   };
+  const rawRecord = raw as unknown as Record<string, unknown>;
   set('inputTokens', raw.prompt_tokens);
   set('outputTokens', raw.completion_tokens);
-  set('cachedInputTokens', raw.prompt_tokens_details?.cached_tokens);
+  set(
+    'cachedInputTokens',
+    raw.prompt_tokens_details?.cached_tokens ?? rawRecord['prompt_cache_hit_tokens'],
+  );
   set('reasoningTokens', raw.completion_tokens_details?.reasoning_tokens);
   return Object.keys(usage).length > 0 ? usage : undefined;
 }

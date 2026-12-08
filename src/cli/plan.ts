@@ -2,11 +2,11 @@ import { existsSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { LlmConfigError } from '../llm/index.ts';
-import { GenerationFailedError, totalUsage } from '../llm/structured.ts';
+import { GenerationFailedError, totalUsage, usageFromError } from '../llm/structured.ts';
 import { DEFAULT_METHOD_ID, loadMethod, MethodError } from '../methods/load.ts';
 import { InputError, loadLessonInput } from '../pipeline/lesson-input.ts';
 import { defaultOutDir, generateLessonPlan, LESSON_PLAN_FILE } from '../pipeline/lesson-plan.ts';
-import { EXIT, type Io } from './io.ts';
+import { EXIT, formatRunError, type Io } from './io.ts';
 import {
   parseMaxAttempts,
   progress,
@@ -103,7 +103,9 @@ export async function runPlan(args: string[], io: Io, deps: PlanDeps = {}): Prom
       io.err(`${error.message}\n${usageLine('教案', error.usage)}\n`);
       return EXIT.failed;
     }
-    io.err(`调用模型失败：${(error as Error).message}\n`);
+    const partialUsage = usageFromError(error);
+    if (partialUsage) io.err(`${usageLine('教案', partialUsage)}\n`);
+    io.err(`${formatRunError(error)}\n`);
     return EXIT.failed;
   }
 }

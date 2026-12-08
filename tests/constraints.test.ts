@@ -142,6 +142,21 @@ describe('checkConstraints', () => {
       },
     ]);
   });
+
+  it('目标禁用词不误伤定语/从属短语，仍拦截"加深……理解"', () => {
+    const p = plan((raw) => {
+      raw.objectives[0].statement = '运用已掌握的运算律计算并解释结果，以帮助听众理解';
+      raw.objectives[1].statement = '通过实验加深对浮力的理解';
+    });
+    expect(
+      checkConstraints(p, { forbiddenObjectiveWords: ['了解', '理解', '掌握', '培养'] }),
+    ).toEqual([
+      {
+        path: 'objectives[1].statement',
+        message: '目标 O2 使用了禁用词 "理解"，请改用可观察的行为动词',
+      },
+    ]);
+  });
 });
 
 describe('renderConstraints', () => {

@@ -128,8 +128,16 @@ export function checkConstraints(plan: LessonPlan, c: Constraints): Issue[] {
   }
 
   if (c.forbiddenObjectiveWords) {
+    const escapeRegExp = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     plan.objectives.forEach((o, i) => {
-      const found = c.forbiddenObjectiveWords?.filter((w) => o.statement.includes(w)) ?? [];
+      const found =
+        c.forbiddenObjectiveWords?.filter((w) => {
+          const escaped = escapeRegExp(w);
+          const cleaned = o.statement
+            .replace(new RegExp(`[已所]${escaped}的`, 'g'), '')
+            .replace(new RegExp(`帮助[^，。；]{0,10}${escaped}`, 'g'), '');
+          return cleaned.includes(w);
+        }) ?? [];
       if (found.length > 0) {
         issues.push({
           path: `objectives[${String(i)}].statement`,

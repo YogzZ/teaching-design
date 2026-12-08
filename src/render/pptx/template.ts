@@ -1,7 +1,8 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { parseTemplate, type Template } from '../../schema/layout.ts';
+import { formatIssues } from '../../schema/issues.ts';
+import { parseTemplate, slotFitsBox, type Template } from '../../schema/layout.ts';
 
 export const TEMPLATES_DIR = fileURLToPath(new URL('../../../templates/', import.meta.url));
 export const DEFAULT_TEMPLATE_ID = 'default';
@@ -24,12 +25,19 @@ export async function loadTemplate(id: string, dir = TEMPLATES_DIR): Promise<Tem
   }
   const result = parseTemplate(json);
   if (!result.ok) {
-    throw new TemplateError(
-      `模板 ${path} 不合法：\n${result.issues.map((i) => `  - ${i.path}：${i.message}`).join('\n')}`,
-    );
+    throw new TemplateError(`模板 ${path} 不合法：\n${formatIssues(result.issues, '  ')}`);
   }
   if (result.value.id !== id) {
     throw new TemplateError(`模板 ${path} 的 id 是 "${result.value.id}"，与目录名 "${id}" 不一致`);
+  }
+  const misfits = result.value.layouts.flatMap((l) =>
+    l.slots.flatMap((s) => {
+      const reason = slotFitsBox(s);
+      return reason ? [`  - ${l.id}.${s.id}：${reason}`] : [];
+    }),
+  );
+  if (misfits.length > 0) {
+    throw new TemplateError(`模板 ${path} 的槽位容量超出文本框：\n${misfits.join('\n')}`);
   }
   return result.value;
 }

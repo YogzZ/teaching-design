@@ -97,11 +97,54 @@ describe('LessonPlan schema', () => {
     ]);
   });
 
+  it('differentiation 为空对象、空数组或全 null 时报错', () => {
+    for (const diff of [{}, { scaffolds: [] }, { scaffolds: null, extensions: null }]) {
+      const plan = sample();
+      plan.differentiation = diff;
+      expect(issuesOf(plan).length).toBeGreaterThan(0);
+    }
+  });
+
   it('能生成给模型看的 JSON Schema', () => {
     const schema = z.toJSONSchema(LessonPlanSchema, { io: 'input' }) as Json;
     expect(schema.type).toBe('object');
     expect(schema.required).toEqual(expect.arrayContaining(['meta', 'objectives', 'phases']));
     expect(schema.properties.phases.items.properties.kind.enum).toContain('lead-in');
     expect(schema.properties.meta.properties.textbook.description).toContain('不得编造');
+    expect(schema.properties.language.properties).toHaveProperty('lessonPlan');
+    expect(schema.properties.language.properties).toHaveProperty('slides');
+    expect(schema.properties.language.properties).toHaveProperty('notes');
+  });
+
+  it('语言分工：支持四字段结构并兼容历史 instruction 字段', () => {
+    const legacy = parsed(sample());
+    expect(legacy.language).toEqual({
+      lessonPlan: '中文授课',
+      slides: '中文授课',
+      notes: '中文授课',
+    });
+
+    const split = sample();
+    split.language = {
+      lessonPlan: '中文',
+      slides: '中文（英文指令语，汉字标拼音）',
+      notes: '英文',
+      terminology: '汉字全部标声调拼音',
+    };
+    expect(parsed(split).language).toEqual(split.language);
+  });
+
+  it('拒绝 JSON 中因未双写反斜杠导致的损坏 LaTeX 公式控制字符', () => {
+    const bad = sample();
+    bad.keyPoints[0].statement = '掌握公式 $v = \frac{s}{t}$ 并应用';
+    const found = issuesOf(bad);
+    expect(found).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          path: 'keyPoints[0].statement',
+          message: expect.stringContaining('控制字符'),
+        }),
+      ]),
+    );
   });
 });

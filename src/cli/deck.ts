@@ -1,16 +1,21 @@
 import { existsSync } from 'node:fs';
-import { readFile, writeFile } from 'node:fs/promises';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname, join, relative, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { LlmConfigError } from '../llm/index.ts';
-import { formatIssues, GenerationFailedError, totalUsage } from '../llm/structured.ts';
+import {
+  formatIssues,
+  GenerationFailedError,
+  totalUsage,
+  usageFromError,
+} from '../llm/structured.ts';
 import { checkDeckPlan, DECK_PLAN_FILE, generateDeckPlan } from '../pipeline/deck-plan.ts';
-import { renderDeckPptx } from '../render/pptx/deck.ts';
+import { sha256 } from '../pipeline/run-record.ts';
+import { DECK_PPTX_FILE, renderDeckPptx } from '../render/pptx/deck.ts';
 import { DEFAULT_TEMPLATE_ID, loadTemplate, TemplateError } from '../render/pptx/template.ts';
 import { parseDeckPlan, templateIdOf } from '../schema/deck-plan.ts';
 import { parseLessonPlan } from '../schema/lesson-plan.ts';
-import { sha256 } from '../pipeline/run-record.ts';
-import { EXIT, type Io } from './io.ts';
+import { EXIT, formatRunError, readJsonFile, type Io } from './io.ts';
 import {
   parseMaxAttempts,
   progress,
@@ -20,19 +25,7 @@ import {
   type LlmDeps,
 } from './llm.ts';
 
-export const DECK_PPTX_FILE = 'deck.pptx';
-
-async function readJson(
-  path: string,
-  label: string,
-): Promise<{ ok: true; value: unknown; text: string } | { ok: false; message: string }> {
-  try {
-    const text = await readFile(path, 'utf8');
-    return { ok: true, value: JSON.parse(text) as unknown, text };
-  } catch (error) {
-    return { ok: false, message: `读不出${label} ${path}：${(error as Error).message}` };
-  }
-}
+export { DECK_PPTX_FILE };
 
 const DECK_USAGE =
   '用法：td deck <lesson-plan.json> [-o, --out <deck-plan.json>] [-t, --template <模板>] [--max-attempts <n>] [--force]\n';
@@ -74,7 +67,7 @@ export async function runDeck(args: string[], io: Io, deps: LlmDeps = {}): Promi
 
   try {
     const template = await loadTemplate(parsed.values.template ?? DEFAULT_TEMPLATE_ID);
-    const json = await readJson(planPath, '教案');
+    const json = await readJsonFile(planPath, '教案');
     if (!json.ok) {
       io.err(`${json.message}\n`);
       return EXIT.usage;
@@ -120,7 +113,9 @@ export async function runDeck(args: string[], io: Io, deps: LlmDeps = {}): Promi
       io.err(`${error.message}\n${usageLine('页计划', error.usage)}\n`);
       return EXIT.failed;
     }
-    io.err(`调用模型失败：${(error as Error).message}\n`);
+    const partialUsage = usageFromError(error);
+    if (partialUsage) io.err(`${usageLine('页计划', partialUsage)}\n`);
+    io.err(`${formatRunError(error)}\n`);
     return EXIT.failed;
   }
 }
@@ -157,7 +152,7 @@ export async function runPptx(args: string[], io: Io, cwd = process.cwd()): Prom
     return EXIT.usage;
   }
 
-  const json = await readJson(deckPath, '页计划');
+  const json = await readJsonFile(deckPath, '页计划');
   if (!json.ok) {
     io.err(`${json.message}\n`);
     return EXIT.usage;
@@ -186,6 +181,7 @@ export async function runPptx(args: string[], io: Io, cwd = process.cwd()): Prom
   }
 
   try {
+    await mkdir(dirname(outPath), { recursive: true });
     await writeFile(outPath, await renderDeckPptx(deck.value, template));
   } catch (error) {
     io.err(`写入 ${relative(cwd, outPath)} 失败：${(error as Error).message}\n`);

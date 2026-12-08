@@ -1,7 +1,7 @@
 import { readFile, stat } from 'node:fs/promises';
 import { basename, dirname, resolve } from 'node:path';
 import { parse as parseYaml } from 'yaml';
-import { safeParseZh } from '../schema/issues.ts';
+import { formatIssues, safeParseZh } from '../schema/issues.ts';
 import { LessonInputSchema, type LessonInput } from '../schema/lesson-input.ts';
 
 /** 资料总字数上限。超出时在调用模型之前报错，避免意外消耗大量额度。 */
@@ -41,9 +41,7 @@ export async function loadLessonInput(path: string): Promise<LoadedLessonInput> 
   }
   const parsed = safeParseZh(LessonInputSchema, raw ?? {});
   if (!parsed.ok) {
-    throw new InputError(
-      `${path} 内容不合法：\n${parsed.issues.map((i) => `  - ${i.path}：${i.message}`).join('\n')}`,
-    );
+    throw new InputError(`${path} 内容不合法：\n${formatIssues(parsed.issues, '  ')}`);
   }
   const input = parsed.value;
 
@@ -69,4 +67,16 @@ export async function loadLessonInput(path: string): Promise<LoadedLessonInput> 
   }
 
   return { input, materials, path: absolute };
+}
+
+/** 把资料包进 `<material>` 标记；资料里出现的结束标记会被转义，防止提前闭合。 */
+export function renderMaterials(materials: Material[]): string {
+  if (materials.length === 0) return '（老师没有提供资料）';
+  return materials
+    .map((m, i) => {
+      const name = m.name.replace(/["<>&\r\n]/g, '_');
+      const content = m.content.replace(/<\/(material)/gi, '<\\/$1');
+      return `<material index="${String(i + 1)}" name="${name}">\n${content.trim()}\n</material>`;
+    })
+    .join('\n\n');
 }

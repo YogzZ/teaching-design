@@ -18,9 +18,8 @@ import {
 } from '../schema/deck-plan.ts';
 import type { Layout, Slot, Template } from '../schema/layout.ts';
 import type { LessonPlan } from '../schema/lesson-plan.ts';
-import { withUsageLog } from './lesson-plan.ts';
 import { sha256, updateRunRecord } from './run-record.ts';
-import type { UsageLogContext } from './usage-log.ts';
+import { withUsageLog, type UsageLogContext } from './usage-log.ts';
 
 /** 步骤②：教案 → 页计划 deck-plan.json。 */
 
@@ -66,10 +65,14 @@ export function buildDeckPlanPrompts(
   plan: LessonPlan,
   template: Template,
 ): { system: string; user: string } {
-  const first = template.layouts.find((l) => l.id === template.firstLayout) ?? template.layouts[0];
+  const first =
+    template.firstLayout !== undefined
+      ? template.layouts.find((l) => l.id === template.firstLayout)
+      : undefined;
+  const firstLayoutRule = first ? `第一页使用"${first.name}（${first.id}）"版式。` : '';
   return {
     system: renderPrompt('deck-plan/system', {
-      firstLayout: first ? `${first.name}（${first.id}）` : '',
+      firstLayoutRule,
       layouts: template.layouts.map(describeLayout).join('\n\n'),
       schema: JSON.stringify(z.toJSONSchema(slidesSchema(template), { io: 'input' }), null, 2),
     }),

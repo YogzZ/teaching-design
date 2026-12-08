@@ -83,7 +83,7 @@ describe('页计划渲染为 PPT', () => {
     expect(pptx.slideXml[5]).toContain('prstDash val="dash"');
   });
 
-  it('生词页渲染为表格，行数 = 生词数 + 表头', async () => {
+  it('生词页渲染为表格，行数 = 生词数 + 表头，且使用磅级内边距', async () => {
     const deck = sampleDeck((s) =>
       s.slides.splice(5, 0, {
         layout: 'vocabulary',
@@ -103,13 +103,66 @@ describe('页计划渲染为 PPT', () => {
     const xml = pptx.slideXml[5] ?? '';
     expect(xml).toContain('<a:tbl>');
     expect(xml.match(/<a:tr /g)).toHaveLength(3);
+    expect(xml).toContain('marL="91440"');
     expect(pptx.slideText[5]).toContain('词语读音释义浮力fú lì');
+  });
+
+  it('列表末项不生成多余空项目符号；选择题选项不加项目符号', async () => {
+    const deck = sampleDeck();
+    const pptx = inspect(await renderDeckPptx(deck, template));
+    // 第 5 页（explain）有 3 条 points，不应有第 4 个空 buChar
+    expect(pptx.slideXml[4]?.match(/<a:buChar /g)).toHaveLength(3);
+    // 第 8 页（exercise）options 配置了 bullet: false，不应有 buChar
+    expect(pptx.slideXml[7]).not.toContain('<a:buChar ');
   });
 
   it('文字里的特殊字符被转义', async () => {
     const deck = sampleDeck((s) => (s.slides[4].slots.points[0] = 'F浮 < G & F浮 > 0'));
     const pptx = inspect(await renderDeckPptx(deck, template));
     expect(pptx.slideXml[4]).toContain('F浮 &lt; G &amp; F浮 &gt; 0');
+  });
+
+  it('行内 LaTeX 在文本框、列表和表格中转为 PPT 原生 OMML，讲稿备注转为易读纯文本', async () => {
+    const deck = sampleDeck((s) => {
+      s.slides[4].slots.title = '原理：$v = \\frac{s}{t}$';
+      s.slides[4].slots.points[0] =
+        '阿基米德：$F_{\\text{浮}} = \\rho_{\\text{液}} g V_{\\text{排}}$';
+      s.slides[4].notes =
+        '提示学生记忆公式 $F_{\\text{浮}} = \\rho_{\\text{液}} g V_{\\text{排}}$。';
+      s.slides.splice(5, 0, {
+        layout: 'vocabulary',
+        phaseId: 'P2',
+        objectiveIds: ['O1'],
+        slots: {
+          title: '公式表',
+          words: [{ term: '$E_k = \\frac{1}{2} m v^2$', gloss: '动能' }],
+        },
+        notes: '回顾 $E_k = \\frac{1}{2} m v^2$。',
+      });
+    });
+    const pptx = inspect(await renderDeckPptx(deck, template));
+    const slide4 = pptx.slideXml[4] ?? '';
+    expect(slide4).toContain('<mc:AlternateContent>');
+    expect(slide4).toContain('<mc:Choice Requires="a14"><a14:m><m:oMath');
+    expect(slide4).toContain('Cambria Math');
+    expect(slide4).toContain(
+      'xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"',
+    );
+    expect(slide4).toContain('xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main"');
+    expect(slide4).toContain(
+      'xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math"',
+    );
+    expect(slide4).not.toContain('xmlns:w=');
+    expect(slide4).not.toContain('<w:rPr');
+    expect(slide4).toContain('v = s/t');
+    expect(slide4).toContain('F浮 = ρ液 g V排');
+
+    const slide5 = pptx.slideXml[5] ?? '';
+    expect(slide5).toContain('<mc:AlternateContent>');
+    expect(slide5).toContain('<m:f>');
+    expect(pptx.notesText[4]).toContain('F浮 = ρ液 g V排');
+    expect(pptx.notesText[4]).not.toContain('\\rho');
+    expect(pptx.notesText[5]).toContain('Ek = 1/2 m v^2');
   });
 });
 
@@ -205,7 +258,15 @@ describe('td deck → td pptx（假 provider 端到端）', () => {
     writeFileSync(deckPath, JSON.stringify(deck));
     const io = captureIo();
     expect(await main(['pptx', deckPath], io)).toBe(1);
-    expect(io.stderr).toContain('超过上限 18 字');
+    expect(io.stderr).toContain('超过上限 20 字');
+  });
+
+  it('td pptx：-o 自动创建不存在的父目录', async () => {
+    const { d, deckPath } = setup();
+    writeFileSync(deckPath, JSON.stringify(sampleDeck()));
+    const nested = join(d, 'nested', 'out.pptx');
+    expect(await main(['pptx', deckPath, '-o', nested], captureIo())).toBe(0);
+    expect(readFileSync(nested).subarray(0, 2).toString()).toBe('PK');
   });
 
   it('td pptx：参数和文件错误', async () => {

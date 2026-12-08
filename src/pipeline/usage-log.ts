@@ -1,6 +1,6 @@
 import { appendFile, mkdir } from 'node:fs/promises';
 import { dirname } from 'node:path';
-import type { AttemptRecord } from '../llm/structured.ts';
+import { attemptsFromError, type AttemptRecord, type GenerateResult } from '../llm/structured.ts';
 
 /**
  * 用量日志：每次模型调用追加一行 JSON 到 `out/usage.jsonl`，便于累计。
@@ -39,4 +39,25 @@ export async function appendUsageLog(
   );
   await mkdir(dirname(ctx.path), { recursive: true });
   await appendFile(ctx.path, lines.join('\n') + '\n');
+}
+
+/**
+ * 运行生成，成功或校验失败都把每一轮的用量写进日志（失败的轮次同样花了 token）。
+ * 后续轮次发生网络错误时，前面已完成轮次的用量同样记入。
+ */
+export async function withUsageLog<T>(
+  log: UsageLogContext | undefined,
+  run: () => Promise<GenerateResult<T>>,
+): Promise<GenerateResult<T>> {
+  try {
+    const result = await run();
+    if (log) await appendUsageLog(log, result.attempts, true);
+    return result;
+  } catch (error) {
+    const attempts = attemptsFromError(error);
+    if (log && attempts && attempts.length > 0) {
+      await appendUsageLog(log, attempts, false);
+    }
+    throw error;
+  }
 }

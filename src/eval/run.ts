@@ -1,18 +1,21 @@
 import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { runAll } from '../cli/all.ts';
-import type { Io } from '../cli/io.ts';
-import { progress } from '../cli/llm.ts';
+import { formatGenerateEvent } from '../llm/structured.ts';
+import type { LlmProvider } from '../llm/types.ts';
+import { addUsage, emptyTotal, type UsageTotal } from '../llm/usage.ts';
+import { runLessonPipeline } from '../pipeline/all.ts';
 import { DECK_PLAN_FILE } from '../pipeline/deck-plan.ts';
 import { loadLessonInput } from '../pipeline/lesson-input.ts';
 import { LESSON_PLAN_FILE } from '../pipeline/lesson-plan.ts';
-import type { LlmProvider } from '../llm/types.ts';
-import { addUsage, emptyTotal, type UsageTotal } from '../llm/usage.ts';
 import { runCheck, type EvalCase } from './cases.ts';
 import { judgeCase } from './judge.ts';
 import { scoreCase, type CaseResult, type RunResults } from './results.ts';
 import { itemsForMethod, type Rubric } from './rubric.ts';
+
+export interface EvalLogSink {
+  err: (text: string) => void;
+}
 
 /** 统计经过某个 provider 的全部调用的用量（只统计本次评测，不受已有文件的生成记录影响）。 */
 function counting(inner: LlmProvider): { provider: LlmProvider; total: () => UsageTotal } {
@@ -31,13 +34,13 @@ function counting(inner: LlmProvider): { provider: LlmProvider; total: () => Usa
 }
 
 /** 把子步骤的输出加上课题前缀转到 stderr，并保留一份用于报错。 */
-function prefixed(io: Io, prefix: string): Io & { captured: () => string } {
+function prefixed(io: EvalLogSink, prefix: string): EvalLogSink & { captured: () => string } {
   let captured = '';
-  const write = (text: string) => {
+  const err = (text: string) => {
     captured += text;
     for (const line of text.split('\n')) if (line !== '') io.err(`[${prefix}] ${line}\n`);
   };
-  return { out: write, err: write, captured: () => captured };
+  return { err, captured: () => captured };
 }
 
 const tail = (text: string, lines = 12) => text.trim().split('\n').slice(-lines).join('\n');
@@ -56,17 +59,14 @@ export interface RunEvalOptions {
   judgeProvider: LlmProvider;
   usageLogPath: string;
   maxAttempts?: number;
-  io: Io;
+  io: EvalLogSink;
   now?: () => Date;
 }
 
 /** 依次对每个课题：生成（沿用 td all 的规则）→ 程序检查 → 模型评审。一个课题失败不影响其他课题。 */
 export async function runEval(options: RunEvalOptions): Promise<RunResults> {
   const { io } = options;
-  const attempts =
-    options.maxAttempts === undefined ? [] : ['--max-attempts', String(options.maxAttempts)];
   const results: CaseResult[] = [];
-
   for (const [index, { evalCase, method }] of options.cases.entries()) {
     const { id, expect } = evalCase;
     io.err(`\n== ${String(index + 1)}/${String(options.cases.length)} ${id} ==\n`);
@@ -75,12 +75,23 @@ export async function runEval(options: RunEvalOptions): Promise<RunResults> {
     const counted = counting(options.provider);
     const base = { id, method, expect, checks: [] };
 
-    const code = await runAll([evalCase.lessonPath, '-o', caseDir, ...attempts], sub, {
-      provider: counted.provider,
+    const pipeline = await runLessonPipeline({
+      inputPath: evalCase.lessonPath,
       cwd: options.cwd,
+      outDir: caseDir,
+      ...(options.maxAttempts === undefined ? {} : { maxAttempts: options.maxAttempts }),
+      getProvider: () => counted.provider,
+      usageLogPath: options.usageLogPath,
+      onLog: (msg) => {
+        sub.err(msg);
+      },
+      onEvent: (step, event) => {
+        sub.err(formatGenerateEvent(step, event));
+      },
     });
     const generation = counted.total();
-    if (code !== 0) {
+    if (!pipeline.ok) {
+      sub.err(`${pipeline.error}\n`);
       results.push({
         ...base,
         status: 'generation-failed',
@@ -90,11 +101,9 @@ export async function runEval(options: RunEvalOptions): Promise<RunResults> {
       continue;
     }
 
-    const lessonPlan = JSON.parse(
-      await readFile(join(caseDir, LESSON_PLAN_FILE), 'utf8'),
-    ) as unknown;
-    const deckPlan = JSON.parse(await readFile(join(caseDir, DECK_PLAN_FILE), 'utf8')) as unknown;
-    const checks = (expect.checks ?? []).map((c) => runCheck(c, { lessonPlan, deckPlan }));
+    const checks = (expect.checks ?? []).map((c) =>
+      runCheck(c, { lessonPlan: pipeline.plan, deckPlan: pipeline.deck }),
+    );
 
     const groups = itemsForMethod(options.rubric, method);
     const items = [...groups.lessonPlan, ...groups.method, ...groups.deckPlan];
@@ -106,11 +115,13 @@ export async function runEval(options: RunEvalOptions): Promise<RunResults> {
         expect,
         lessonInputText: await readFile(evalCase.lessonPath, 'utf8'),
         materials,
-        lessonPlan,
-        deckPlan,
+        lessonPlan: pipeline.plan,
+        deckPlan: pipeline.deck,
         caseDir,
         usageLogPath: options.usageLogPath,
-        onEvent: progress(sub, '评审'),
+        onEvent: (event) => {
+          sub.err(formatGenerateEvent('评审', event));
+        },
         ...(options.maxAttempts === undefined ? {} : { maxAttempts: options.maxAttempts }),
         ...(options.now ? { now: options.now } : {}),
       });

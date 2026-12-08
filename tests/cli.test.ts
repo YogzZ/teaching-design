@@ -20,10 +20,18 @@ describe('td CLI', () => {
     expect(io.stderr).toContain('未知命令：nope');
   });
 
-  it('子命令 --help 输出该命令用法', async () => {
+  it('子命令 --help 输出该命令用法与实际选项', async () => {
     const io = capture();
     expect(await main(['check', '--help'], io)).toBe(0);
     expect(io.stdout).toContain('td check <lesson-plan.json> [-m <方法> | -c <constraints.json>]');
+
+    const planHelp = capture();
+    expect(await main(['plan', '--help'], planHelp)).toBe(0);
+    expect(planHelp.stdout).toContain('[-m <方法>]');
+
+    const evalHelp = capture();
+    expect(await main(['eval', '--help'], evalHelp)).toBe(0);
+    expect(evalHelp.stdout).toContain('--judge-model');
   });
 
   it('未实现的命令报错并指出阶段', async () => {

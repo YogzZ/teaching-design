@@ -1,30 +1,10 @@
-import { readFile } from 'node:fs/promises';
 import { parseArgs } from 'node:util';
 import { checkConstraints } from '../methods/constraints.ts';
 import { loadMethod, MethodError } from '../methods/load.ts';
 import { parseConstraints, type Constraints } from '../schema/constraints.ts';
-import type { Issue } from '../schema/issues.ts';
+import { formatIssues } from '../schema/issues.ts';
 import { parseLessonPlan } from '../schema/lesson-plan.ts';
-import { EXIT, type Io } from './io.ts';
-
-type Loaded = { ok: true; value: unknown } | { ok: false; message: string };
-
-async function readJson(path: string): Promise<Loaded> {
-  let raw: string;
-  try {
-    raw = await readFile(path, 'utf8');
-  } catch (error) {
-    return { ok: false, message: `读不出文件 ${path}：${(error as Error).message}` };
-  }
-  try {
-    return { ok: true, value: JSON.parse(raw) as unknown };
-  } catch (error) {
-    return { ok: false, message: `${path} 不是合法的 JSON：${(error as Error).message}` };
-  }
-}
-
-const formatIssues = (issues: Issue[]) =>
-  issues.map((i) => `  - ${i.path}：${i.message}`).join('\n') + '\n';
+import { EXIT, readJsonFile, type Io } from './io.ts';
 
 /** td check <lesson-plan.json> [-m <方法> | -c <constraints.json>] */
 export async function runCheck(args: string[], io: Io): Promise<number> {
@@ -58,14 +38,14 @@ export async function runCheck(args: string[], io: Io): Promise<number> {
   let constraints: Constraints | undefined;
   const constraintsPath = parsed.values.constraints;
   if (constraintsPath !== undefined) {
-    const loaded = await readJson(constraintsPath);
+    const loaded = await readJsonFile(constraintsPath);
     if (!loaded.ok) {
       io.err(`${loaded.message}\n`);
       return EXIT.usage;
     }
     const result = parseConstraints(loaded.value);
     if (!result.ok) {
-      io.err(`规则文件 ${constraintsPath} 不合法：\n${formatIssues(result.issues)}`);
+      io.err(`规则文件 ${constraintsPath} 不合法：\n${formatIssues(result.issues, '  ')}\n`);
       return EXIT.usage;
     }
     constraints = result.value;
@@ -82,7 +62,7 @@ export async function runCheck(args: string[], io: Io): Promise<number> {
     }
   }
 
-  const loaded = await readJson(planPath);
+  const loaded = await readJsonFile(planPath);
   if (!loaded.ok) {
     io.err(`${loaded.message}\n`);
     return EXIT.usage;
@@ -90,12 +70,16 @@ export async function runCheck(args: string[], io: Io): Promise<number> {
 
   const plan = parseLessonPlan(loaded.value);
   if (!plan.ok) {
-    io.err(`教案结构不合法（${String(plan.issues.length)} 处）：\n${formatIssues(plan.issues)}`);
+    io.err(
+      `教案结构不合法（${String(plan.issues.length)} 处）：\n${formatIssues(plan.issues, '  ')}\n`,
+    );
     return EXIT.failed;
   }
   const violations = constraints ? checkConstraints(plan.value, constraints) : [];
   if (violations.length > 0) {
-    io.err(`教案不符合规则（${String(violations.length)} 处）：\n${formatIssues(violations)}`);
+    io.err(
+      `教案不符合规则（${String(violations.length)} 处）：\n${formatIssues(violations, '  ')}\n`,
+    );
     return EXIT.failed;
   }
 

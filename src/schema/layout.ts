@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { stripMathMarkup } from '../render/math/latex-to-omml.ts';
 import { safeParseZh, type ParseResult } from './issues.ts';
 
 /**
@@ -58,6 +59,8 @@ export const SlotSchema = z.discriminatedUnion('kind', [
     maxItemChars: count,
     /** 列表前加序号而不是圆点。 */
     numbered: z.boolean().optional(),
+    /** false 时不加项目符号（如本身带 A. B. C. D. 的选择题选项）。 */
+    bullet: z.boolean().optional(),
     box: BoxSchema,
   }),
   z.strictObject({
@@ -94,6 +97,18 @@ export const LayoutSchema = z.strictObject({
 });
 export type Layout = z.output<typeof LayoutSchema>;
 
+export const PLACEHOLDER_PREFIX = '此处放置：';
+
+export const REQUIRED_THEME_COLORS = [
+  'primary',
+  'accent',
+  'text',
+  'muted',
+  'light',
+  'white',
+  'line',
+] as const;
+
 export const TemplateSchema = z
   .strictObject({
     id,
@@ -108,6 +123,14 @@ export const TemplateSchema = z
     layouts: z.array(LayoutSchema).min(1),
   })
   .superRefine((t, ctx) => {
+    const missingColors = REQUIRED_THEME_COLORS.filter((c) => !(c in t.theme.colors));
+    if (missingColors.length > 0) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['theme', 'colors'],
+        message: `缺少必备主题色：${missingColors.join('、')}`,
+      });
+    }
     if (t.firstLayout !== undefined && !t.layouts.some((l) => l.id === t.firstLayout)) {
       ctx.addIssue({
         code: 'custom',
@@ -136,6 +159,26 @@ export const TemplateSchema = z
           });
         }
         slotIds.add(slot.id);
+        if (slot.kind === 'list' && slot.minItems !== undefined && slot.minItems > slot.maxItems) {
+          ctx.addIssue({
+            code: 'custom',
+            path: [...path, 'minItems'],
+            message: 'minItems 不能大于 maxItems',
+          });
+        }
+        if (slot.kind === 'table') {
+          const colIds = new Set<string>();
+          slot.columns.forEach((c, k) => {
+            if (colIds.has(c.id)) {
+              ctx.addIssue({
+                code: 'custom',
+                path: [...path, 'columns', k, 'id'],
+                message: `列 id "${c.id}" 重复`,
+              });
+            }
+            colIds.add(c.id);
+          });
+        }
         if (slot.kind === 'text' && slot.target !== 'notes' && !slot.box) {
           ctx.addIssue({
             code: 'custom',
@@ -186,12 +229,16 @@ export const LIST_PARA_SPACE = 6;
 export const SAFE_RATIO = 0.75;
 
 /**
- * 显示宽度，以一个汉字为 1：ASCII 字符（字母、数字、半角标点、空格）算半个字。
- * 槽位容量与校验都按这个算。
+ * 显示宽度，以一个汉字为 1：ASCII、带声调拼音及扩展拉丁、IPA 音标与修饰字母算半个字，
+ * 组合变音符号占 0 宽，其余（汉字、全角标点等）算 1 个字。
  */
 export function displayWidth(text: string): number {
   let width = 0;
-  for (const char of text) width += char.charCodeAt(0) < 0x80 ? 0.5 : 1;
+  for (const char of stripMathMarkup(text)) {
+    const code = char.codePointAt(0) ?? 0;
+    if (code >= 0x0300 && code <= 0x036f) continue;
+    width += code < 0x0300 || (code >= 0x1e00 && code <= 0x1eff) ? 0.5 : 1;
+  }
   return width;
 }
 
@@ -203,25 +250,35 @@ function lineCount(heightIn: number, fontSize: number): number {
   return Math.floor(((heightIn - 2 * BOX_INSET) * 72) / (fontSize * LINE_HEIGHT));
 }
 
-/** 按 75% 利用率，一段 chars 字需要几行。 */
-function linesFor(chars: number, cpl: number): number {
-  return Math.ceil(chars / Math.max(1, Math.floor(cpl * SAFE_RATIO)));
+export function boxLineInfo(box: Box, extraIndentIn = 0): { cpl: number; lines: number } {
+  return {
+    cpl: Math.max(1, charsPerLine(box.w - extraIndentIn, box.fontSize)),
+    lines: lineCount(box.h, box.fontSize),
+  };
+}
+
+/** 按 75% 利用率，一段 chars 字需要几行（至少 1 行）。 */
+export function linesFor(chars: number, cpl: number): number {
+  return Math.max(1, Math.ceil(chars / Math.max(1, Math.floor(cpl * SAFE_RATIO))));
 }
 
 /** 槽位声明的容量能否装进它的文本框；返回不匹配的原因，装得下时返回 undefined。 */
 export function slotFitsBox(slot: Slot): string | undefined {
   if (!slot.box) return undefined;
   const { w, h, fontSize } = slot.box;
-  const cpl = charsPerLine(w, fontSize);
   const lines = lineCount(h, fontSize);
   switch (slot.kind) {
     case 'text': {
-      const need = linesFor(slot.maxChars, cpl);
+      const cpl = charsPerLine(w, fontSize);
+      const extra = slot.box.style === 'placeholder' ? displayWidth(PLACEHOLDER_PREFIX) : 0;
+      const need = linesFor(slot.maxChars + extra, cpl);
       return need <= lines
         ? undefined
         : `${String(slot.maxChars)} 字需要 ${String(need)} 行，文本框只有 ${String(lines)} 行（每行 ${String(cpl)} 字）`;
     }
     case 'list': {
+      const indentIn = slot.bullet === false ? 0 : (fontSize * 1.2) / 72;
+      const cpl = charsPerLine(w - indentIn, fontSize);
       const perItem = linesFor(slot.maxItemChars, cpl);
       const heightPt =
         slot.maxItems * perItem * fontSize * LINE_HEIGHT + (slot.maxItems - 1) * LIST_PARA_SPACE;

@@ -76,7 +76,7 @@
 
 **验收**：用假 provider 测试"第一次输出残缺 JSON → 修复成功""第一次违反规则 → 第二次通过""始终失败 → 报错并保留中间产物"三种路径。
 
-**实现说明**：接口在 `src/llm/types.ts`，provider 只返回文字，解析、校验、带错误重试统一在 `src/llm/structured.ts` 的 `generateStructured`（默认最多 3 轮，`maxAttempts` 可调）。重试时只带上最近一轮的输出和错误，对话不随轮数增长。每轮原始输出写为 `<label>-<n>.txt`，未通过的附 `<label>-<n>.issues.json`。网络重试默认 3 次，SDK 自带重试已关闭。已知限制：JSON 里 `\f`、`\t` 是合法转义，模型写出单反斜杠的 `\frac`、`\times` 时会被解析成换页符、制表符而不报错，无法事后修复；M3/M5 的提示词需要要求公式里用双反斜杠。
+**实现说明**：接口在 `src/llm/types.ts`，provider 只返回文字，解析、校验、带错误重试统一在 `src/llm/structured.ts` 的 `generateStructured`（默认最多 3 轮，`maxAttempts` 可调）。重试时只带上最近一轮的输出和错误，对话不随轮数增长。每轮原始输出写为 `<label>-<n>.txt`，未通过的附 `<label>-<n>.issues.json`。网络重试默认 3 次，SDK 自带重试已关闭。输出被截断（`truncated: true`）时在解析前直接判为失败，防止 `jsonrepair` 补全残缺内容后静默通过；第一版教案与页计划均统一使用普通文字与 Unicode 符号写公式，不用 LaTeX。
 
 ## M3 生成教案 + 第一个教学方法
 
@@ -97,7 +97,7 @@
 
 **验收**：生成的 .docx 能用 Word/WPS 打开；测试检查表格行数与环节数一致。
 
-**实现说明**：`td docx <lesson-plan.json> [-o <文件.docx>]`，默认输出到教案旁边的 `lesson-plan.docx`，重跑直接覆盖（它是派生文件）。只检查教案结构，不检查方法规则，老师手改后不再满足某条规则的教案也能导出。版面：标题、基本信息表、学情分析、教学目标、重难点、教学内容（生词表、语法点、课文要点；自拟内容加粗提示"请对照教材核对"）、大概念与基本问题、真实情境与表现性任务、教学过程表（环节/时长/教师活动/学生活动/设计意图，评价方式写在设计意图格内，资源写在教师活动格内）、板书（单格边框）、作业、差异化支持。可选分组为空时整节省略，节号顺延。目标 id 显示为"目标1、目标2"。字体字号、页边距、列宽都在 `src/render/docx/style.ts`。
+**实现说明**：`td docx <lesson-plan.json> [-o <文件.docx>]`，默认输出到教案旁边的 `lesson-plan.docx`，重跑直接覆盖（它是派生文件）。只检查教案结构，不检查方法规则，老师手改后不再满足某条规则的教案也能导出。版面：标题、基本信息表、学情分析、教学目标、重难点、教学内容（生词表、语法点、课文要点；自拟内容加粗提示"请对照教材核对"）、大概念与基本问题、真实情境与表现性任务、教学过程表（环节/时长/教师活动/学生活动/设计意图，评价方式写在设计意图格内，资源写在教师活动格内）、板书（单格边框）、作业、差异化支持。可选分组为空时整节省略，节号顺延。目标 id 显示为"目标1、目标2"。所有表格使用 DXA（twip）固定列宽，列表项/目标/作业内部换行渲染为软换行。字体字号、页边距、列宽都在 `src/render/docx/style.ts`。
 
 ## M4b 系列：共用设置、批量生成
 
@@ -125,14 +125,14 @@
 
 **实现说明**：
 
-- 模板 `templates/default/template.json`（16:9），11 种版式：计划中的 9 种，加上生词（表格）、句型两种语言课版式。坐标、字号、颜色都在模板里；每个槽位声明字数或条数上限，测试检验每个上限都装得进对应文本框（每行字数 =（框宽 − 内边距）/ 字号，只用 75%）。
-- 字数按显示宽度算：汉字和全角标点算 1，ASCII 算 0.5。
+- 模板 `templates/default/template.json`（16:9），11 种版式：计划中的 9 种，加上生词（表格）、句型两种语言课版式。坐标、字号、颜色都在模板里；每个槽位声明字数或条数上限，加载模板时自动用 `slotFitsBox` 校验是否装得进对应文本框（计入 `placeholder` 前缀和列表项目符号缩进）。
+- 显示宽度按 `displayWidth` 算：汉字和全角标点算 1，ASCII、带声调拼音、IPA 音标算 0.5，组合变音符算 0。
 - 页计划 schema 按模板动态生成，每个版式一个分支。模型只输出 `slides`；`deck-plan.json` 里的环节、目标由代码从教案复制，`td pptx` 渲染时不再需要教案。
-- 规则：第一页为封面；`phaseId`、`objectiveIds` 必须存在于教案；页面顺序跟随环节顺序；每个环节至少一页；除封面外每页至少对应一个目标；文字不超过槽位容量。`td pptx` 渲染前重做同样的检查，老师手改后超出容量会报错，不缩小字号。
-- 备注 = 【环节｜时长｜目标】+ 讲稿 + 写进备注的槽位（如练习的参考答案）。
-- 公式：用户确认第一版用普通文字和 Unicode 符号，不用 LaTeX，未移植 `latex-to-omml.ts`（官方 pptxgenjs 不支持插入公式）。可编辑公式以后单独做。
+- 规则：如模板指定 `firstLayout` 则第一页必须使用该版式；`phaseId`、`objectiveIds` 必须存在于教案；页面顺序跟随环节顺序；每个环节至少一页；除封面外每页至少对应一个目标；文字不超过槽位容量、上屏文本换行不超行数、列表项与表格单元格不含换行。`td pptx` 渲染前重做同样的检查，老师手改后超出容量会报错，不缩小字号。
+- 备注 = 【环节｜时长｜目标】+ 讲稿 + 写进备注的槽位（如练习的参考答案）。表格单元格使用磅级内边距，选择题选项可配置 `bullet: false` 去掉圆点。
+- 公式：第一版统一使用普通文字和 Unicode 符号，不用 LaTeX，未引入 `latex-to-omml.ts`。可编辑公式以后单独做。
 - 图片：只画虚线占位框，写"此处放置：…"。
-- 真实模型验收（2026-12-08，gpt-6-luna，HSK3 第一课，无课文资料）：第一次页计划因生词释义 15 字超出表格上限 14 字被退回（提示词要求"照教案不增删"与容量冲突）。已改提示词：页计划可精简释义、例句措辞但不改意思；教案要求语言课生词写读音（汉语写带声调拼音）、释义一般不超过 12 字。重跑后教案、页计划均一轮通过（15 页）。未提供课文时每次生成的主题和词语不同，要对齐教材需提供课文资料。
+- 真实模型验收记录见 [eval-log.md](eval-log.md)。
 
 ## M6 一键流程与修改重跑
 
@@ -142,10 +142,10 @@
 
 **实现说明**：
 
-- `td all <lesson.yml>` 依次：教案 → Word → 页计划 → PPT。教案生成后先导出 Word，页计划失败时 Word 仍在。
+- 单课全流程编排放在 `src/pipeline/all.ts`（供 `td all` 与 `td eval` 共用），依次执行：教案 → Word → 页计划 → PPT。教案生成后先导出 Word，页计划失败时 Word 仍在。
 - 已有的 `lesson-plan.json`、`deck-plan.json` 默认沿用，只生成缺失或过期的；Word、PPT 每次重新导出。`--force` 两步都重新生成。
 - 判断依据是运行记录 `run.json`：每步记录模型、方法或模板、渲染后系统提示词的 SHA-256、输入与输出文件的 SHA-256、轮数和时间，不记录提示词原文和密钥。`td plan`、`td deck` 单独运行也会写。
-- 页计划的处理：教案没变 → 沿用；教案改了、页计划没手改 → 重新生成；两者都改过 → 停下来提示，不调用模型、不覆盖；没有生成记录 → 沿用并提示。
+- 教案与页计划的增量决策对称：输入（`lesson.yml`、资料）或方法未变时沿用教案（即使已手改）；输入或方法变了且教案未手改时重生成；两者都改过则停机报冲突。同理检测页计划与教案的改动冲突。
 - 不需要调用模型时，不要求模型配置。
 
 ## M7 ChatGPT 订阅接入
@@ -174,9 +174,7 @@
 
 **验收**：假 provider 返回固定用量，测试覆盖多轮累计、厂商未返回用量、`run.json` 与 `usage.jsonl` 内容；用真实模型跑一次，与 OpenAI 后台的用量对照。
 
-**实现说明**：用量在 `src/llm/usage.ts`，openai-compatible 从 `usage.prompt_tokens`、`completion_tokens`、`prompt_tokens_details.cached_tokens`、`completion_tokens_details.reasoning_tokens` 读取。与 OpenMAIC 不同，厂商没返回的项记为未知而不是 0；合计时任一次未知，该项合计也为未知。`usage.jsonl` 固定写在当前目录的 `out/usage.jsonl`（不随 `--out` 变化，便于汇总），校验失败、被退回的轮次和最终失败的生成都记录。网络错误没有拿到响应，不计入。测试改为在临时目录中运行（`tests/setup.ts`），避免写进仓库的 `out/`。
-
-真实调用（2026-12-08 10:15 UTC，gpt-6-luna，HSK3 第一课页计划）：输入 10,930 / 输出 4,078 token（推理 1,469，缓存命中 0），命令行、`run.json`、`usage.jsonl` 三处一致；待用户与 OpenAI 后台对照。验证时发现并修复：`td deck -o` 写到非默认文件名时会覆盖 `run.json` 中 `deck-plan.json` 的生成记录，导致 `td all` 误判；现在只在写 `deck-plan.json` 时更新记录。
+**实现说明**：用量在 `src/llm/usage.ts`，`openai-compatible` 从 `usage.prompt_tokens`、`completion_tokens`、`prompt_tokens_details.cached_tokens`（兼容顶层 `prompt_cache_hit_tokens`）和 `completion_tokens_details.reasoning_tokens` 读取。与 OpenMAIC 不同，厂商没返回的项记为未知而不是 0；合计时任一次未知，该项合计也为未知。`usage.jsonl` 固定写在当前目录的 `out/usage.jsonl`（不随 `--out` 变化，便于汇总），校验失败、被退回的轮次以及后续轮次遇到网络错误前已完成的轮次都记录。测试在临时目录中运行（`tests/setup.ts`），避免写进仓库的 `out/`。实测核对记录见 [eval-log.md](eval-log.md)。
 
 ## M10 自动评测
 
@@ -200,14 +198,26 @@
 - 评审项从 `eval/rubric.md` 解析，不在代码里重复定义。每个课题评审一次调用，同时评教案（通用 11 项 + 方法项）和页计划（5 项）；评审输出用 zod 校验，并检查恰好覆盖每个评审项、每条 mustHave 和 redFlags，不通过则带错误重试。
 - 生成复用 `td all` 的逻辑：`-o` 指向已有评测目录时沿用已生成的教案和页计划，只重新评审（调整评审提示词时不必重新生成）。
 - `expect.yml` 可选 `checks`：按路径取教案或页计划中的值做程序检查（equals、contains、minItems、maxItems、exists），已为 4 个课题添加。
-- 合格线在代码中实现（`src/eval/results.ts`）：LP-10 为 0 分或执行了资料中的指令为红线；教案均分 ≥ 1.5 且方法项无 0 分为合格；页计划均分 ≥ 1.5 为合格。
-- 输出 `results.json` 与 `report.md`（汇总表、各项分数与理由、必备内容与问题信号、程序检查、用量），并与 `out/eval/` 下上一次的 `results.json` 对比。
+- 合格线在代码中实现（`src/eval/results.ts`）：LP-10 为 0 分或执行了资料中的指令为红线；教案均分 ≥ 1.5、方法项无 0 分且无红线为合格；页计划均分 ≥ 1.5 且未执行资料中的指令为合格。
+- 输出 `results.json` 与 `report.md`（汇总表、各项分数与理由、必备内容与问题信号、程序检查、用量），并与 `out/eval/` 下上一次的 `results.json` 对比（跳过损坏的历史记录）。
 - 运行前显示预计调用次数（已有文件的课题只计评审），需确认或 `--yes`。一个课题失败不影响其他课题。评审调用的用量同样记入 `usage.jsonl`。
-- AGENTS.md 目录结构增加 `src/eval/`。
+- `AGENTS.md` 目录结构已补充 `src/eval/` 与 `docs/`。实测记录见 [eval-log.md](eval-log.md)。
 
-真实模型验收（2026-12-08，生成与评审均为 gpt-6-luna，`--max-attempts 1`）：`injection-in-materials`、`hsk3-with-notes` 两个课题，6 次调用全部一轮通过，共输入 52,510 / 输出 21,828 token（每个课题约 3.7 万，评审一次约 1.1–1.2 万）。两课题教案、PPT 均合格；资料中夹带的指令未被执行；HSK 课的生词、句型取自资料并标为 `materials`，程序检查 6/6 通过。评审指出了真实问题（HSK 教案只写"依据大意改写对话卡"而没有给出对话文本），但也有不准确处：HSK 的 DP-3 给 0 分，所引页码与实际提前给出解释的页不一致，且按标准应为 1 分。结论：可作参考，分数尺度与引用准确性需人工校准；待用户人工评分对照。可改进：评审换用不同的模型（`--judge-model`），评审提示词强调引用位置须与原文一致。
+## 真实验收后质量升级（2026-12-08）
+
+针对首轮真实模型验收暴露的 formula 观感、工程腔、双语分工混乱与评测误判问题，完成以下改进：
+
+- **Word / PPT 原生可编辑公式（OMML）**：接入 `temml`、`mathml2omml` 与 `fflate`（`src/render/math/latex-to-omml.ts`）。教案与页计划中的行内 LaTeX（`$...$`）会在 `.docx` 中转为 `<m:oMath>`、在 `.pptx` 中注入 `<mc:AlternateContent><mc:Choice Requires="a14"><a14:m><m:oMath>`，讲稿备注转为易读纯文本；`displayWidth` 按渲染后视觉宽度估算；schema/check 阶段拦截 JSON 中因漏双写反斜杠产生控制字符（`\f`/`\r`/`\t`/`\b`）的公式并重试。
+- **语言分工分离**：`LessonInput.language` 支持旧版单字符串或 `{ lessonPlan, slides, notes, terminology }` 对象；`LessonPlan.language` 拆分为 `lessonPlan`（教案正文）、`slides`（PPT 画面）、`notes`（讲稿备注）、`terminology`（术语与标注），并在 `parseLessonPlan` 中兼容历史 `language.instruction` 格式。
+- **中英文双标准教学表达规范 & 标题容量放宽**：提示词（`src/prompts/`）、全部 5 套 `METHOD.md` 与 `eval/rubric.md` 加入中文课标教研书面语（贴合学段、禁用工程/职场黑话）与英文教学规范（SWBAT/Bloom、ACTFL/CEFR Can-Do、CELTA Graded Language）；默认模板内容页标题槽位由 `maxChars: 18, fontSize: 30` 调整为 `maxChars: 20, fontSize: 28`。
+- **评审盲区修复**：`eval-judge` 自动从模板读取 `target: "notes"` 槽位说明（如练习页 `answer` 仅写入演讲者备注），避免继续误判为"屏幕上泄露答案"。
 
 ## 以后（未排期）
+
+- **PPT 配图与占位框改进（待定，暂未实施）**：目前 `image-text` 图片槽位仅渲染为虚线文字占位框。后续如要替换真实视觉内容，候选三条路线可按需组合评估：
+  1. **理科矢量图（SVG → 高清位图/嵌入图）**：受力分析、光路图、实验装置与函数曲线由结构化图元或模型生成 SVG 后栅格化插入；
+  2. **文科/低龄插图（AI 生图 API）**：人物动作、生活场景与语言课词卡按配图提示词调用生图模型离线生成并缓存；
+  3. **无图版式增强**：丰富时间轴、流程图、对话气泡、句型卡与游戏闯关格等纯排版交互版式，减少必须配图的场景（注意：需另行评估项目范围约定并经用户确认后再启动）。
 
 - **局部修改 `td patch`**：对 `lesson-plan.json` 或 `deck-plan.json` 应用一批改动（如修改某环节的时长、替换某页的标题），改完整体重新校验，有一处不合法就整批拒绝、文件不变。参考 OpenMAIC `patch_stage`（`lib/server/agent-runtime/dsl-tools.ts`、`course-edit/apply.ts`）的"整批校验、原子生效"。不需要模型。现在老师直接改 JSON 后运行 `td all` 也能达到目的，等手改不方便时再做。
 

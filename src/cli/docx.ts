@@ -1,11 +1,12 @@
-import { readFile, writeFile } from 'node:fs/promises';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname, join, relative, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
-import { renderLessonPlanDocx } from '../render/docx/lesson-plan.ts';
+import { LESSON_PLAN_DOCX_FILE, renderLessonPlanDocx } from '../render/docx/lesson-plan.ts';
+import { formatIssues } from '../schema/issues.ts';
 import { parseLessonPlan } from '../schema/lesson-plan.ts';
-import { EXIT, type Io } from './io.ts';
+import { EXIT, readJsonFile, type Io } from './io.ts';
 
-export const LESSON_PLAN_DOCX_FILE = 'lesson-plan.docx';
+export { LESSON_PLAN_DOCX_FILE };
 const USAGE = '用法：td docx <lesson-plan.json> [-o, --out <文件.docx>]\n';
 
 /**
@@ -38,24 +39,21 @@ export async function runDocx(args: string[], io: Io, cwd = process.cwd()): Prom
     return EXIT.usage;
   }
 
-  let json: unknown;
-  try {
-    json = JSON.parse(await readFile(planPath, 'utf8'));
-  } catch (error) {
-    io.err(`读不出教案 ${planArg}：${(error as Error).message}\n`);
+  const loaded = await readJsonFile(planPath, '教案');
+  if (!loaded.ok) {
+    io.err(`${loaded.message}\n`);
     return EXIT.usage;
   }
-  const plan = parseLessonPlan(json);
+  const plan = parseLessonPlan(loaded.value);
   if (!plan.ok) {
     io.err(
-      `教案结构不合法（${String(plan.issues.length)} 处），无法导出：\n` +
-        plan.issues.map((i) => `  - ${i.path}：${i.message}`).join('\n') +
-        '\n',
+      `教案结构不合法（${String(plan.issues.length)} 处），无法导出：\n${formatIssues(plan.issues, '  ')}\n`,
     );
     return EXIT.failed;
   }
 
   try {
+    await mkdir(dirname(outPath), { recursive: true });
     await writeFile(outPath, await renderLessonPlanDocx(plan.value));
   } catch (error) {
     io.err(`写入 ${relative(cwd, outPath)} 失败：${(error as Error).message}\n`);

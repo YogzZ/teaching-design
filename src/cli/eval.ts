@@ -62,8 +62,12 @@ async function previousResults(
   for (const name of dirs) {
     const path = join(evalRoot, name, RESULTS_FILE);
     if (!existsSync(path)) continue;
-    const parsed = RunResultsSchema.safeParse(JSON.parse(await readFile(path, 'utf8')));
-    if (parsed.success) return { label: name, results: parsed.data };
+    try {
+      const parsed = RunResultsSchema.safeParse(JSON.parse(await readFile(path, 'utf8')));
+      if (parsed.success) return { label: name, results: parsed.data };
+    } catch {
+      continue;
+    }
   }
   return undefined;
 }
@@ -108,12 +112,17 @@ export async function runEvalCommand(args: string[], io: Io, deps: EvalDeps = {}
   let judgeProvider: LlmProvider;
   try {
     const all = await listCaseIds();
-    const wanted = parsed.values.only
-      ? parsed.values.only
-          .split(',')
-          .map((s) => s.trim())
-          .filter((s) => s !== '')
-      : all;
+    let wanted = all;
+    if (parsed.values.only !== undefined) {
+      wanted = parsed.values.only
+        .split(',')
+        .map((s) => s.trim())
+        .filter((s) => s !== '');
+      if (wanted.length === 0) {
+        io.err(`--only 不能为空。可用的课题：${all.join('、')}\n`);
+        return EXIT.usage;
+      }
+    }
     const unknown = wanted.filter((id) => !all.includes(id));
     if (unknown.length > 0) {
       io.err(`没有这些课题：${unknown.join('、')}\n可用的课题：${all.join('、')}\n`);

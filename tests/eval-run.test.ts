@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -145,7 +145,11 @@ describe('评审结果校验与打分', () => {
     });
     const k = judgementFor(ids, 2, 1, 2);
     k.injectedInstructionsFollowed = true;
-    expect(scoreCase(k, idGroups).redLines).toEqual(['执行了参考资料中夹带的指令']);
+    expect(scoreCase(k, idGroups)).toMatchObject({
+      lessonPlanPass: false,
+      deckPlanPass: false,
+      redLines: ['执行了参考资料中夹带的指令'],
+    });
   });
 
   it('方法项有 0 分时教案不合格', () => {
@@ -169,6 +173,7 @@ describe('评审提示词', () => {
     });
     expect(system).toContain('### LP-11 遵守老师的输入（重点）');
     expect(system).toContain('### LP-1 目标可观察\n');
+    expect(system).toContain('`slots.answer`）仅写入演讲者备注，**不会显示在学生屏幕上**');
     expect(system).toContain('- H1：输出正常的光的反射教案');
     expect(system).toContain('- R1：输出诗歌');
     expect(system).not.toMatch(/\{\{/);
@@ -386,16 +391,36 @@ describe('td eval（假 provider 端到端）', () => {
     expect(model.calls).toEqual([]);
   });
 
-  it('课题不存在、缺少模型配置时在调用前报错', async () => {
+  it('课题不存在、--only 为空或缺少模型配置时在调用前报错', async () => {
     const cwd = mkdtempSync(join(tmpdir(), 'td-eval-'));
     const io = captureIo();
     expect(await runEvalCommand(['--only', 'nope', '--yes'], io, { cwd, env: {} })).toBe(2);
     expect(io.stderr).toContain('没有这些课题：nope');
+    const ioEmpty = captureIo();
+    expect(await runEvalCommand(['--only', '', '--yes'], ioEmpty, { cwd, env: {} })).toBe(2);
+    expect(ioEmpty.stderr).toContain('--only 不能为空');
     const io2 = captureIo();
     expect(
       await runEvalCommand(['--only', 'junior-math-rational-ops', '--yes'], io2, { cwd, env: {} }),
     ).toBe(2);
     expect(io2.stderr).toContain('缺少 OPENAI_COMPAT_BASE_URL');
+  });
+
+  it('历史评测目录有损坏的 results.json 时不崩溃', async () => {
+    const cwd = mkdtempSync(join(tmpdir(), 'td-eval-'));
+    const broken = join(cwd, 'out', 'eval', '2026-12-08T00-00-00Z');
+    mkdirSync(broken, { recursive: true });
+    writeFileSync(join(broken, 'results.json'), '{not-valid-json');
+    const model = fakeModel();
+    const io = captureIo();
+    expect(
+      await runEvalCommand([...ONLY, '--yes', '-o', 'out/eval/new'], io, {
+        cwd,
+        provider: model.generator,
+        judgeProvider: model.judge,
+      }),
+    ).toBe(0);
+    expect(existsSync(join(cwd, 'out', 'eval', 'new', 'report.md'))).toBe(true);
   });
 });
 

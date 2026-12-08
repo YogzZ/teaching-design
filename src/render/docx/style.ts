@@ -22,7 +22,8 @@ export const DOCX_STYLE = {
   headingBefore: 240,
   headingAfter: 120,
   page: {
-    /** A4 纵向，上下 2.54 厘米、左右 2.2 厘米。 */
+    /** A4 纵向（210mm × 297mm），宽度 11906 twip；上下 2.54 厘米、左右 2.2 厘米。 */
+    width: 11906,
     margin: { top: 1440, bottom: 1440, left: 1247, right: 1247 },
   },
   table: {

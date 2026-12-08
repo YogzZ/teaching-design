@@ -2,7 +2,7 @@ import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { parse as parseYaml } from 'yaml';
 import { z } from 'zod';
-import { safeParseZh } from '../schema/issues.ts';
+import { formatIssues, safeParseZh } from '../schema/issues.ts';
 import { EVAL_DIR } from './rubric.ts';
 
 /** 评测课题 `eval/cases/<id>/`：`lesson.yml`（输入）+ `expect.yml`（期望说明）。 */
@@ -64,9 +64,7 @@ export async function loadCase(id: string, dir = CASES_DIR): Promise<EvalCase> {
   }
   const parsed = safeParseZh(ExpectSchema, raw);
   if (!parsed.ok) {
-    throw new Error(
-      `${expectPath} 不合法：\n${parsed.issues.map((i) => `  - ${i.path}：${i.message}`).join('\n')}`,
-    );
+    throw new Error(`${expectPath} 不合法：\n${formatIssues(parsed.issues, '  ')}`);
   }
   if (parsed.value.id !== id) {
     throw new Error(`${expectPath} 的 id 是 "${parsed.value.id}"，与目录名 "${id}" 不一致`);

@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { createProvider, loadLlmConfig, type LlmProvider } from '../llm/index.ts';
-import { formatIssues, type GenerateEvent } from '../llm/structured.ts';
+import { formatGenerateEvent, type GenerateEvent } from '../llm/structured.ts';
 import { formatUsage, type UsageTotal } from '../llm/usage.ts';
 import { USAGE_LOG_FILE } from '../pipeline/usage-log.ts';
 import type { Io } from './io.ts';
@@ -44,23 +44,7 @@ export function parseMaxAttempts(
 
 export function progress(io: Io, what: string) {
   return (event: GenerateEvent) => {
-    switch (event.type) {
-      case 'attempt':
-        io.err(`生成${what}：第 ${String(event.attempt)}/${String(event.maxAttempts)} 轮……\n`);
-        break;
-      case 'network-retry': {
-        const { retry } = event;
-        io.err(
-          `  网络错误（${retry.reason}），${String(Math.round(retry.nextDelayMs / 1000))} 秒后重试（${String(retry.attempt)}/${String(retry.maxAttempts - 1)}）\n`,
-        );
-        break;
-      }
-      case 'rejected':
-        io.err(
-          `  未通过校验（${String(event.issues.length)} 处）：\n${formatIssues(event.issues)}\n`,
-        );
-        break;
-    }
+    io.err(formatGenerateEvent(what, event));
   };
 }
 

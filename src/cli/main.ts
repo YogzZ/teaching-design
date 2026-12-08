@@ -53,7 +53,8 @@ export async function main(argv: string[], io: Io = defaultIo): Promise<number> 
     allowPositionals: true,
   });
   if (values.help === true) {
-    io.out(`用法：td ${command.usage}\n\n${command.summary}\n`);
+    const extra = command.details ? `\n${command.details}\n` : '';
+    io.out(`用法：td ${command.usage}\n\n${command.summary}\n${extra}`);
     return EXIT.ok;
   }
 

@@ -6,6 +6,10 @@ export interface Issue {
   message: string;
 }
 
+export function formatIssues(issues: readonly Issue[], indent = ''): string {
+  return issues.map((i) => `${indent}- ${i.path}：${i.message}`).join('\n');
+}
+
 export type ParseResult<T> = { ok: true; value: T } | { ok: false; issues: Issue[] };
 
 export function formatPath(path: readonly PropertyKey[]): string {

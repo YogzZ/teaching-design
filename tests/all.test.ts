@@ -164,11 +164,39 @@ describe('td all（假 provider 端到端）', () => {
     await run(new FakeProvider([planText(), slidesText()]));
     editJson(
       files.deck,
-      (d) => (d.slides[1].slots.title = '一个被老师改得特别特别特别特别长的标题'),
+      (d) => (d.slides[1].slots.title = '一个被老师改得特别特别特别特别特别特别长长的标题'),
     );
     const r = await run(new FakeProvider([]));
     expect(r.code).toBe(1);
-    expect(r.stderr).toContain('超过上限 18 字');
+    expect(r.stderr).toContain('超过上限 20 字');
+  });
+
+  it('修改了 lesson.yml 或资料且教案未手改时，自动重生成教案和页计划', async () => {
+    const { dir, run, files } = setup();
+    await run(new FakeProvider([planText(), slidesText()]));
+
+    writeFileSync(join(dir, 'lesson', 'notes.md'), '更新后的实验备课笔记');
+    const r = await run(new FakeProvider([planText(), slidesText()]));
+    expect(r.code).toBe(0);
+    expect(r.calls).toBe(2);
+    expect(r.stderr).toContain('课题信息或资料已改动，教案未手改，重新生成');
+    expect(r.stdout).toContain('教案：已生成');
+    expect(r.stdout).toContain('页计划：已生成');
+    expect(existsSync(files.pptx)).toBe(true);
+  });
+
+  it('同时修改了输入和教案时停下来报冲突，不调用模型、不覆盖', async () => {
+    const { dir, run, files } = setup();
+    await run(new FakeProvider([planText(), slidesText()]));
+
+    writeFileSync(join(dir, 'lesson', 'notes.md'), '更新后的资料');
+    editJson(files.plan, (p) => (p.boardDesign = '老师手改的板书'));
+    const before = readFileSync(files.plan, 'utf8');
+    const r = await run(new FakeProvider([planText(), slidesText()]));
+    expect(r.code).toBe(2);
+    expect(r.calls).toBe(0);
+    expect(r.stderr).toContain('都被改动过');
+    expect(readFileSync(files.plan, 'utf8')).toBe(before);
   });
 });
 

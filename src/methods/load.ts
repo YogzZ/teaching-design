@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { parse as parseYaml } from 'yaml';
 import { z } from 'zod';
 import { parseConstraints, type Constraints } from '../schema/constraints.ts';
-import { safeParseZh, type Issue } from '../schema/issues.ts';
+import { formatIssues, safeParseZh } from '../schema/issues.ts';
 
 /**
  * 教学方法 `methods/<id>/`：
@@ -51,9 +51,6 @@ export class MethodError extends Error {
   override name = 'MethodError';
 }
 
-const formatIssues = (issues: Issue[]) =>
-  issues.map((i) => `  - ${i.path}：${i.message}`).join('\n');
-
 async function readText(path: string, what: string): Promise<string> {
   try {
     return await readFile(path, 'utf8');
@@ -98,13 +95,19 @@ export async function loadMethod(id: string, subject: string, dir = METHODS_DIR)
 
   const { meta, body } = splitFrontmatter(text, methodPath);
   const parsed = safeParseZh(FrontmatterSchema, meta);
-  if (!parsed.ok)
-    throw new MethodError(`${methodPath} 的 frontmatter 不合法：\n${formatIssues(parsed.issues)}`);
+  if (!parsed.ok) {
+    throw new MethodError(
+      `${methodPath} 的 frontmatter 不合法：\n${formatIssues(parsed.issues, '  ')}`,
+    );
+  }
   const front = parsed.value;
 
   const files = [...(front.references?.always ?? [])];
+  const subjectLower = subject.toLowerCase();
   for (const [file, keywords] of Object.entries(front.references?.bySubject ?? {})) {
-    if (keywords.some((k) => subject.includes(k)) && !files.includes(file)) files.push(file);
+    if (keywords.some((k) => subjectLower.includes(k.toLowerCase())) && !files.includes(file)) {
+      files.push(file);
+    }
   }
   const references = await Promise.all(
     files.map(async (file) => ({
@@ -131,8 +134,11 @@ export async function loadMethod(id: string, subject: string, dir = METHODS_DIR)
       throw new MethodError(`${constraintsPath} 不是合法的 JSON：${(error as Error).message}`);
     }
     const result = parseConstraints(json);
-    if (!result.ok)
-      throw new MethodError(`规则文件 ${constraintsPath} 不合法：\n${formatIssues(result.issues)}`);
+    if (!result.ok) {
+      throw new MethodError(
+        `规则文件 ${constraintsPath} 不合法：\n${formatIssues(result.issues, '  ')}`,
+      );
+    }
     constraints = result.value;
   }
 

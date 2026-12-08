@@ -110,6 +110,29 @@ describe('教案导出 Word', () => {
     expect(all).toContain('四、教学过程');
   });
 
+  it('行内 LaTeX 公式转为 Word 原生 OMML，信息表体现语言分工', async () => {
+    const doc = inspect(
+      await renderLessonPlanDocx(
+        plan((p) => {
+          p.language = {
+            lessonPlan: '中文',
+            slides: '中文（英文指令语，汉字标拼音）',
+            notes: '英文',
+            terminology: '汉字全部标声调拼音',
+          };
+          p.keyPoints[0].statement =
+            '理解公式 $F_{\\text{浮}} = \\rho_{\\text{液}} g V_{\\text{排}}$';
+        }),
+      ),
+    );
+    expect(doc.documentXml).toContain('<m:oMath');
+    expect(doc.documentXml).toContain('<m:sSub>');
+    expect(doc.documentXml).not.toContain('$F_{\\text{浮}}');
+    const all = doc.text(doc.documentXml);
+    expect(all).toContain('教案：中文｜PPT 画面：中文（英文指令语，汉字标拼音）｜讲稿：英文');
+    expect(all).toContain('术语与标注：汉字全部标声调拼音');
+  });
+
   it('教学内容：生词表、语法点，自拟内容带核对提示', async () => {
     const doc = inspect(
       await renderLessonPlanDocx(
@@ -140,6 +163,32 @@ describe('教案导出 Word', () => {
     );
     expect(doc.documentXml).toContain('F浮 &lt; G &amp; F浮 &gt; 0');
   });
+
+  it('所有表格使用 DXA 列宽且之和等于页面可用宽度', async () => {
+    const doc = inspect(await renderLessonPlanDocx(plan()));
+    const grids = [...doc.documentXml.matchAll(/<w:tblGrid>([\s\S]*?)<\/w:tblGrid>/g)].map((m) =>
+      [...(m[1] ?? '').matchAll(/<w:gridCol w:w="(\d+)"/g)].map((c) => Number(c[1])),
+    );
+    expect(grids.length).toBeGreaterThanOrEqual(3);
+    for (const cols of grids) {
+      expect(cols.every((w) => w > 500)).toBe(true);
+      expect(cols.reduce((sum, w) => sum + w, 0)).toBe(9412);
+    }
+    expect(doc.documentXml).not.toContain('w:type="pct"');
+    expect(doc.documentXml).toContain('w:type="dxa"');
+  });
+
+  it('列表项和作业中的换行符渲染为 Word 软换行', async () => {
+    const doc = inspect(
+      await renderLessonPlanDocx(
+        plan((p) => {
+          p.phases[0].teacherActivities[0] = '第一行\n第二行';
+          p.homework[0].content = '题目一\n题目二';
+        }),
+      ),
+    );
+    expect(doc.documentXml.match(/<w:br\/>/g)?.length).toBeGreaterThanOrEqual(2);
+  });
 });
 
 describe('td docx', () => {
@@ -156,8 +205,8 @@ describe('td docx', () => {
     expect(doc.rows(processTable(doc) ?? '')).toBe(6);
   });
 
-  it('-o 指定输出文件', async () => {
-    const out = join(dir(), '浮力教案.docx');
+  it('-o 指定输出文件（自动创建不存在的父目录）', async () => {
+    const out = join(dir(), 'sub', '浮力教案.docx');
     expect(
       await main(['docx', fixturePath('buoyancy.lesson-plan.json'), '-o', out], captureIo()),
     ).toBe(0);

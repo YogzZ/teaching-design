@@ -69,6 +69,15 @@ describe('loadMethod', () => {
     expect(method.body).toBe('# 正文');
   });
 
+  it('bySubject 关键词大小写不敏感匹配', async () => {
+    const dir = methodsDir({
+      'a/METHOD.md': front('references:\n  bySubject:\n    sub.md: [Python]\n'),
+      'a/references/sub.md': '指南',
+    });
+    const method = await loadMethod('a', 'python 编程', dir);
+    expect(method.references.map((r) => r.file)).toEqual(['sub.md']);
+  });
+
   it('frontmatter、规则文件、参考资料有问题时报错', async () => {
     const dir = methodsDir({
       'nofront/METHOD.md': '# 正文',

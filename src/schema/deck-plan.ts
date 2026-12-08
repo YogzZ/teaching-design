@@ -1,6 +1,15 @@
 import { z } from 'zod';
+import { findBrokenLatexControlChars } from '../render/math/latex-to-omml.ts';
 import { safeParseZh, withoutNulls, type Issue, type ParseResult } from './issues.ts';
-import { displayWidth, type Layout, type Slot, type Template } from './layout.ts';
+import {
+  boxLineInfo,
+  displayWidth,
+  linesFor,
+  PLACEHOLDER_PREFIX,
+  type Layout,
+  type Slot,
+  type Template,
+} from './layout.ts';
 
 /**
  * 页计划 DeckPlan。
@@ -192,6 +201,13 @@ export function checkSlides(
       }
     });
 
+    const checkLatex = (path: string, label: string, text: string) => {
+      for (const hit of findBrokenLatexControlChars(text)) {
+        issues.push({ path, message: `${label}：${hit}` });
+      }
+    };
+    checkLatex(`${at}.notes`, `${page}讲稿备注`, slide.notes);
+
     const layout = layouts.get(slide.layout);
     if (!layout) return; // schema 已保证版式存在
     for (const slot of layout.slots) {
@@ -199,6 +215,7 @@ export function checkSlides(
       if (value === undefined) continue;
       const where = `${page}（${layout.name}）${slot.label}`;
       const over = (path: string, label: string, text: string, max: number) => {
+        checkLatex(path, label, text);
         const width = displayWidth(text);
         if (width > max) {
           issues.push({
@@ -208,16 +225,36 @@ export function checkSlides(
         }
       };
       if (slot.kind === 'text' && typeof value === 'string') {
-        over(`${at}.slots.${slot.id}`, where, value, slot.maxChars);
+        const slotPath = `${at}.slots.${slot.id}`;
+        over(slotPath, where, value, slot.maxChars);
+        if (slot.box && /\r?\n/.test(value)) {
+          const { cpl, lines } = boxLineInfo(slot.box);
+          const prefix = slot.box.style === 'placeholder' ? displayWidth(PLACEHOLDER_PREFIX) : 0;
+          const neededLines = value
+            .split(/\r?\n/)
+            .reduce(
+              (sum, line, idx) =>
+                sum + linesFor(displayWidth(line) + (idx === 0 ? prefix : 0), cpl),
+              0,
+            );
+          if (neededLines > lines) {
+            issues.push({
+              path: slotPath,
+              message: `${where}换行后需要 ${String(neededLines)} 行，文本框最多容 ${String(lines)} 行，请减少换行或精简`,
+            });
+          }
+        }
       } else if (slot.kind === 'list' && Array.isArray(value)) {
         value.forEach((item, j) => {
           if (typeof item === 'string') {
-            over(
-              `${at}.slots.${slot.id}[${String(j)}]`,
-              `${where}第 ${String(j + 1)} 条`,
-              item,
-              slot.maxItemChars,
-            );
+            const itemPath = `${at}.slots.${slot.id}[${String(j)}]`;
+            over(itemPath, `${where}第 ${String(j + 1)} 条`, item, slot.maxItemChars);
+            if (/\r?\n/.test(item)) {
+              issues.push({
+                path: itemPath,
+                message: `${where}第 ${String(j + 1)} 条不能包含换行符，请拆成多条或合并成一行`,
+              });
+            }
           }
         });
       } else if (slot.kind === 'table' && Array.isArray(value)) {
@@ -226,12 +263,14 @@ export function checkSlides(
           for (const c of slot.columns) {
             const cell = row[c.id];
             if (cell !== undefined) {
-              over(
-                `${at}.slots.${slot.id}[${String(j)}].${c.id}`,
-                `${where}第 ${String(j + 1)} 行"${c.label}"`,
-                cell,
-                c.maxChars,
-              );
+              const cellPath = `${at}.slots.${slot.id}[${String(j)}].${c.id}`;
+              over(cellPath, `${where}第 ${String(j + 1)} 行"${c.label}"`, cell, c.maxChars);
+              if (/\r?\n/.test(cell)) {
+                issues.push({
+                  path: cellPath,
+                  message: `${where}第 ${String(j + 1)} 行"${c.label}"不能包含换行符`,
+                });
+              }
             }
           }
         });

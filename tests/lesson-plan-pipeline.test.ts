@@ -6,12 +6,11 @@ import { main } from '../src/cli/main.ts';
 import { runPlan } from '../src/cli/plan.ts';
 import { FakeProvider } from '../src/llm/fake.ts';
 import { loadMethod } from '../src/methods/load.ts';
-import { InputError, loadLessonInput } from '../src/pipeline/lesson-input.ts';
+import { InputError, loadLessonInput, renderMaterials } from '../src/pipeline/lesson-input.ts';
 import {
   buildLessonPlanPrompts,
   checkLessonPlan,
   defaultOutDir,
-  renderMaterials,
 } from '../src/pipeline/lesson-plan.ts';
 import { parseLessonPlan } from '../src/schema/lesson-plan.ts';
 import { captureIo, fixturePath, loadFixture } from './helpers.ts';
@@ -71,6 +70,9 @@ describe('教案提示词', () => {
     expect(system).toContain('核心素养教学设计');
     expect(system).toContain('学科指南：科学、物理、化学、生物');
     expect(system).toContain('- 各环节时长之和必须等于课时长度。');
+    expect(system).toContain('行内 LaTeX `$...$`');
+    expect(system).toContain('语言分工');
+    expect(system).toContain('SWBAT');
     expect(system).toContain('"durationMinutes"');
     expect(system).not.toMatch(/\{\{/);
 
@@ -78,6 +80,31 @@ describe('教案提示词', () => {
     expect(user).toContain('- 教材版本：人教版八年级下册 第十章第1节');
     expect(user).toContain('希望安排一个学生分组实验');
     expect(user).not.toMatch(/\{\{/);
+  });
+
+  it('支持 lesson.yml 中的结构化 language 分工', async () => {
+    const dir = tempDir();
+    const yml = writeYml(
+      dir,
+      [
+        'title: 爱好',
+        'stage: 小学',
+        'grade: 8岁儿童',
+        'subject: 国际中文',
+        'language:',
+        '  lessonPlan: 中文',
+        '  slides: 中文（英文指令语，汉字标拼音）',
+        '  notes: 英文',
+        '  terminology: 所有中文标声调拼音',
+      ].join('\n') + '\n',
+    );
+    const { input, materials } = await loadLessonInput(yml);
+    const method = await loadMethod('core-literacy', input.subject);
+    const { user } = buildLessonPlanPrompts(input, materials, method);
+    expect(user).toContain('- 教案语言：中文');
+    expect(user).toContain('- PPT 画面语言：中文（英文指令语，汉字标拼音）');
+    expect(user).toContain('- PPT 讲稿语言：英文');
+    expect(user).toContain('- 术语与标注：所有中文标声调拼音');
   });
 
   it('资料包在标记里，资料中的结束标记被转义', () => {

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { findBrokenLatexControlChars } from '../render/math/latex-to-omml.ts';
 import { safeParseZh, withoutNulls, type ParseResult } from './issues.ts';
 
 /**
@@ -142,10 +143,12 @@ export const LessonPlanSchema = z
       .describe('基本信息'),
     language: z
       .object({
-        instruction: text('授课语言，如"中文授课"'),
-        terminology: text('术语处理，如"Python 等术语保留英文"').optional(),
+        lessonPlan: text('教案正文语言，供老师阅读，如"中文"'),
+        slides: text('PPT 幻灯片页面语言，供学生课堂观看，如"中文（指令语英文、汉字标拼音）"'),
+        notes: text('PPT 讲稿备注语言，如"英文（课堂教师指令语）"或"中文"'),
+        terminology: text('术语与标注处理，如"Python 等术语保留英文"').optional(),
       })
-      .describe('授课语言说明，决定教案和 PPT 用什么语言'),
+      .describe('语言分工说明，分别决定教案正文、PPT 画面、PPT 讲稿各自使用的语言'),
     learnerAnalysis: text('学情分析：已有知识、经验、可能的困难'),
     objectives: z.array(ObjectiveSchema).min(1).describe('教学目标'),
     keyPoints: z.array(FocusPointSchema).min(1).describe('教学重点'),
@@ -155,10 +158,12 @@ export const LessonPlanSchema = z
     homework: z.array(HomeworkItemSchema).min(1).describe('作业'),
     differentiation: z
       .object({
-        scaffolds: texts('给有困难学生的支架'),
-        extensions: texts('给学有余力学生的拓展'),
+        scaffolds: texts('给有困难学生的支架').min(1).optional(),
+        extensions: texts('给学有余力学生的拓展').min(1).optional(),
       })
-      .partial()
+      .refine((d) => d.scaffolds !== undefined || d.extensions !== undefined, {
+        error: '学习支架和拓展至少填写一项',
+      })
       .optional()
       .describe('差异化支持'),
     authenticContext: z
@@ -226,8 +231,50 @@ export const LessonPlanSchema = z
     if (plan.performanceTask) {
       checkRefs(plan.performanceTask.objectiveIds, ['performanceTask', 'objectiveIds']);
     }
+    checkBrokenLatexInValue(plan, [], ctx);
   })
   .describe('教案');
+
+function checkBrokenLatexInValue(
+  value: unknown,
+  path: (string | number)[],
+  ctx: z.RefinementCtx,
+): void {
+  if (typeof value === 'string') {
+    for (const msg of findBrokenLatexControlChars(value)) {
+      ctx.addIssue({ code: 'custom', path, message: msg });
+    }
+    return;
+  }
+  if (Array.isArray(value)) {
+    value.forEach((item, i) => {
+      checkBrokenLatexInValue(item, [...path, i], ctx);
+    });
+    return;
+  }
+  if (typeof value === 'object' && value !== null) {
+    for (const [key, entry] of Object.entries(value)) {
+      checkBrokenLatexInValue(entry, [...path, key], ctx);
+    }
+  }
+}
+
+function normalizeLegacyLanguage(value: unknown): unknown {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return value;
+  const plan = value as Record<string, unknown>;
+  const lang = plan.language;
+  if (typeof lang !== 'object' || lang === null || Array.isArray(lang)) return value;
+  const langObj = lang as Record<string, unknown>;
+  if (typeof langObj.instruction !== 'string' || !langObj.instruction.trim()) return value;
+  const fallback = langObj.instruction.trim();
+  const nextLang: Record<string, unknown> = {
+    ...langObj,
+    lessonPlan: typeof langObj.lessonPlan === 'string' ? langObj.lessonPlan : fallback,
+    slides: typeof langObj.slides === 'string' ? langObj.slides : fallback,
+    notes: typeof langObj.notes === 'string' ? langObj.notes : fallback,
+  };
+  return { ...plan, language: nextLang };
+}
 
 export type LessonPlan = z.output<typeof LessonPlanSchema>;
 export type Objective = z.output<typeof ObjectiveSchema>;
@@ -250,5 +297,5 @@ export type OptionalSection = keyof typeof OPTIONAL_SECTIONS;
  * 对已规范化的教案再调用一次，结果不变。
  */
 export function parseLessonPlan(value: unknown): ParseResult<LessonPlan> {
-  return safeParseZh(LessonPlanSchema, withoutNulls(value));
+  return safeParseZh(LessonPlanSchema, normalizeLegacyLanguage(withoutNulls(value)));
 }

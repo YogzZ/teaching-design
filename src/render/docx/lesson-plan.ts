@@ -3,6 +3,7 @@ import {
   BorderStyle,
   Document,
   HeadingLevel,
+  ImportedXmlComponent,
   Packer,
   Paragraph,
   ShadingType,
@@ -13,14 +14,18 @@ import {
   VerticalAlignTable,
   WidthType,
   type ITableCellOptions,
+  type ParagraphChild,
 } from 'docx';
 import { PHASE_KINDS, type LessonPlan, type Phase } from '../../schema/lesson-plan.ts';
+import { latexToDocxOmml, splitInlineMath } from '../math/latex-to-omml.ts';
 import { DOCX_STYLE as S } from './style.ts';
 
 /**
  * 教案 LessonPlan → Word 文档。只做排版，不改内容：每个字段原样呈现，
  * 可选分组没有填写时整节省略。目标 id（O1…）显示为"目标1…"。
  */
+
+export const LESSON_PLAN_DOCX_FILE = 'lesson-plan.docx';
 
 type Block = Paragraph | Table;
 
@@ -42,20 +47,82 @@ const CHINESE_NUMERALS = [
   '十五',
 ];
 
+const CONTENT_WIDTH = S.page.width - S.page.margin.left - S.page.margin.right;
+
+/** 按页面可用宽度把百分比列宽换算成 twip（DXA），保证各列之和精确等于内容宽度。 */
+function dxaWidths(percents: readonly number[]): number[] {
+  if (percents.length === 0) return [];
+  const widths = percents.slice(0, -1).map((p) => Math.round((CONTENT_WIDTH * p) / 100));
+  const used = widths.reduce((sum, w) => sum + w, 0);
+  return [...widths, CONTENT_WIDTH - used];
+}
+
 const run = (text: string, options: { bold?: boolean; size?: number } = {}) =>
   new TextRun({ text, ...options });
 
+function inlineChildren(
+  text: string,
+  options: { bold?: boolean; size?: number; breakBefore?: boolean } = {},
+): ParagraphChild[] {
+  const { breakBefore = false, ...style } = options;
+  if (!text) {
+    return [new TextRun({ text: '', ...(breakBefore ? { break: 1 } : {}), ...style })];
+  }
+  if (!text.includes('$')) {
+    return [new TextRun({ text, ...(breakBefore ? { break: 1 } : {}), ...style })];
+  }
+  const segments = splitInlineMath(text);
+  const children: ParagraphChild[] = [];
+  let pendingBreak = breakBefore;
+  for (const seg of segments) {
+    if (seg.kind === 'text') {
+      children.push(
+        new TextRun({ text: seg.value, ...(pendingBreak ? { break: 1 } : {}), ...style }),
+      );
+      pendingBreak = false;
+      continue;
+    }
+    const omml = latexToDocxOmml(seg.latex);
+    if (omml) {
+      if (pendingBreak) {
+        children.push(new TextRun({ text: '', break: 1, ...style }));
+        pendingBreak = false;
+      }
+      children.push(ImportedXmlComponent.fromXmlString(omml) as unknown as ParagraphChild);
+    } else {
+      children.push(
+        new TextRun({ text: seg.raw, ...(pendingBreak ? { break: 1 } : {}), ...style }),
+      );
+      pendingBreak = false;
+    }
+  }
+  return children.length > 0 ? children : [new TextRun({ text, ...style })];
+}
+
+/** 单个段落内用软换行保留换行符（用于列表项、目标等带前缀的条目）。 */
+function runsWithBreaks(
+  text: string,
+  options: { bold?: boolean; size?: number } = {},
+): ParagraphChild[] {
+  return text
+    .split(/\r?\n/)
+    .flatMap((line, i) => inlineChildren(line, { ...options, breakBefore: i > 0 }));
+}
+
 /** 一段文字；文字里的换行拆成多个段落。 */
 function paragraphs(text: string, options: { bold?: boolean; size?: number } = {}): Paragraph[] {
-  return text.split(/\r?\n/).map((line) => new Paragraph({ children: [run(line, options)] }));
+  return text
+    .split(/\r?\n/)
+    .map((line) => new Paragraph({ children: inlineChildren(line, options) }));
 }
 
 function bullets(items: readonly string[], size?: number): Paragraph[] {
+  const options = size === undefined ? {} : { size };
   return items.map(
     (item) =>
       new Paragraph({
         indent: { left: 360, hanging: 240 },
-        children: [run(`${S.bullet} ${item}`, size === undefined ? {} : { size })],
+        children: runsWithBreaks(`${S.bullet} ${item}`, options),
       }),
   );
 }
@@ -76,7 +143,7 @@ const borders = {
 
 function cell(
   content: string | Paragraph[],
-  width: number,
+  widthDxa: number,
   options: { header?: boolean; columnSpan?: number } = {},
 ): TableCell {
   const children =
@@ -85,7 +152,7 @@ function cell(
       : content;
   const cellOptions: ITableCellOptions = {
     children: children.length > 0 ? children : [new Paragraph('')],
-    width: { size: width, type: WidthType.PERCENTAGE },
+    width: { size: widthDxa, type: WidthType.DXA },
     verticalAlign: VerticalAlignTable.CENTER,
     margins: { top: 60, bottom: 60, left: 100, right: 100 },
     ...(options.columnSpan === undefined ? {} : { columnSpan: options.columnSpan }),
@@ -96,11 +163,11 @@ function cell(
   return new TableCell(cellOptions);
 }
 
-function table(rows: TableRow[], columnWidths: readonly number[]): Table {
+function table(rows: TableRow[], columnWidthsDxa: readonly number[]): Table {
   return new Table({
     rows,
-    width: { size: 100, type: WidthType.PERCENTAGE },
-    columnWidths: [...columnWidths],
+    width: { size: CONTENT_WIDTH, type: WidthType.DXA },
+    columnWidths: [...columnWidthsDxa],
     borders,
   });
 }
@@ -112,7 +179,8 @@ function objectiveLabels(plan: LessonPlan): (ids: readonly string[]) => string {
 }
 
 function infoTable(plan: LessonPlan): Table {
-  const [a, b, c, d] = S.table.infoColumns;
+  const widths = dxaWidths(S.table.infoColumns);
+  const [a = 0, b = 0, c = 0, d = 0] = widths;
   const { meta, language } = plan;
   const pair = (l1: string, v1: string, l2: string, v2: string) =>
     new TableRow({
@@ -127,9 +195,13 @@ function infoTable(plan: LessonPlan): Table {
     new TableRow({
       children: [cell(label, a, { header: true }), cell(value, b + c + d, { columnSpan: 3 })],
     });
+  const uniform = language.lessonPlan === language.slides && language.slides === language.notes;
+  const languageSummary = uniform
+    ? language.lessonPlan
+    : `教案：${language.lessonPlan}｜PPT 画面：${language.slides}｜讲稿：${language.notes}`;
   const languageText = language.terminology
-    ? `${language.instruction}；${language.terminology}`
-    : language.instruction;
+    ? `${languageSummary}；${uniform ? '' : '术语与标注：'}${language.terminology}`
+    : languageSummary;
   return table(
     [
       pair('课题', meta.title, '学科', meta.subject),
@@ -143,12 +215,16 @@ function infoTable(plan: LessonPlan): Table {
       ...(meta.textbook ? [wide('教材', meta.textbook)] : []),
       wide('授课语言', languageText),
     ],
-    S.table.infoColumns,
+    widths,
   );
 }
 
-function phaseRow(phase: Phase, label: (ids: readonly string[]) => string): TableRow {
-  const [wName, wTime, wTeacher, wStudent, wIntent] = S.table.processColumns;
+function phaseRow(
+  phase: Phase,
+  label: (ids: readonly string[]) => string,
+  widths: readonly number[],
+): TableRow {
+  const [wName = 0, wTime = 0, wTeacher = 0, wStudent = 0, wIntent = 0] = widths;
   const small = { size: S.size.table };
   const intent = [
     ...paragraphs(phase.designIntent, small),
@@ -157,7 +233,7 @@ function phaseRow(phase: Phase, label: (ids: readonly string[]) => string): Tabl
         new Paragraph({
           children: [
             run('评价：', { ...small, bold: true }),
-            run(`${a.method}（${label(a.objectiveIds)}）`, small),
+            ...runsWithBreaks(`${a.method}（${label(a.objectiveIds)}）`, small),
           ],
         }),
     ),
@@ -169,7 +245,7 @@ function phaseRow(phase: Phase, label: (ids: readonly string[]) => string): Tabl
           new Paragraph({
             children: [
               run('资源：', { ...small, bold: true }),
-              run(phase.resources.join('、'), small),
+              ...inlineChildren(phase.resources.join('、'), small),
             ],
           }),
         ]
@@ -179,7 +255,7 @@ function phaseRow(phase: Phase, label: (ids: readonly string[]) => string): Tabl
     children: [
       cell(
         [
-          new Paragraph({ children: [run(phase.name, { ...small, bold: true })] }),
+          new Paragraph({ children: inlineChildren(phase.name, { ...small, bold: true }) }),
           new Paragraph({ children: [run(`（${PHASE_KINDS[phase.kind]}）`, small)] }),
         ],
         wName,
@@ -202,13 +278,12 @@ export const PROCESS_TABLE_HEADERS = [
 
 function processTable(plan: LessonPlan): Table {
   const label = objectiveLabels(plan);
+  const widths = dxaWidths(S.table.processColumns);
   const header = new TableRow({
     tableHeader: true,
-    children: PROCESS_TABLE_HEADERS.map((h, i) =>
-      cell(h, S.table.processColumns[i] ?? 20, { header: true }),
-    ),
+    children: PROCESS_TABLE_HEADERS.map((h, i) => cell(h, widths[i] ?? 0, { header: true })),
   });
-  return table([header, ...plan.phases.map((p) => phaseRow(p, label))], S.table.processColumns);
+  return table([header, ...plan.phases.map((p) => phaseRow(p, label, widths))], widths);
 }
 
 function teachingContent(plan: LessonPlan): Block[] {
@@ -227,7 +302,7 @@ function teachingContent(plan: LessonPlan): Block[] {
     }),
   ];
   if (content.vocabulary) {
-    const widths = S.table.vocabularyColumns;
+    const widths = dxaWidths(S.table.vocabularyColumns);
     blocks.push(
       subheading('生词'),
       table(
@@ -235,14 +310,14 @@ function teachingContent(plan: LessonPlan): Block[] {
           new TableRow({
             tableHeader: true,
             children: ['词语', '读音', '释义', '例句'].map((h, i) =>
-              cell(h, widths[i] ?? 25, { header: true }),
+              cell(h, widths[i] ?? 0, { header: true }),
             ),
           }),
           ...content.vocabulary.map(
             (v) =>
               new TableRow({
                 children: [v.term, v.reading ?? '', v.gloss ?? '', v.example ?? ''].map((t, i) =>
-                  cell(t, widths[i] ?? 25),
+                  cell(t, widths[i] ?? 0),
                 ),
               }),
           ),
@@ -255,7 +330,7 @@ function teachingContent(plan: LessonPlan): Block[] {
     blocks.push(subheading('语法点与句型'));
     content.grammar.forEach((g, i) => {
       blocks.push(
-        new Paragraph({ children: [run(`${String(i + 1)}. ${g.point}`, { bold: true })] }),
+        new Paragraph({ children: inlineChildren(`${String(i + 1)}. ${g.point}`, { bold: true }) }),
         ...(g.explanation ? paragraphs(g.explanation) : []),
         ...bullets(g.examples.map((e) => `例：${e}`)),
       );
@@ -266,7 +341,10 @@ function teachingContent(plan: LessonPlan): Block[] {
 }
 
 function boardDesign(text: string): Table {
-  return table([new TableRow({ children: [cell(paragraphs(text), 100)] })], [100]);
+  return table(
+    [new TableRow({ children: [cell(paragraphs(text), CONTENT_WIDTH)] })],
+    [CONTENT_WIDTH],
+  );
 }
 
 /** 依次排出各节；可选分组为空时跳过，节号随之顺延。 */
@@ -281,8 +359,8 @@ function sections(plan: LessonPlan): [string, Block[]][] {
           new Paragraph({
             children: [
               run(`目标${String(i + 1)}：`, { bold: true }),
-              run(o.statement),
-              ...(o.competency ? [run(`（${o.competency}）`)] : []),
+              ...runsWithBreaks(o.statement),
+              ...(o.competency ? inlineChildren(`（${o.competency}）`) : []),
             ],
           }),
       ),

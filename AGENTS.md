@@ -54,12 +54,13 @@
 src/
   cli/          命令行入口与参数解析
   schema/       zod 定义：LessonPlan、DeckPlan、Layout、Constraints
-  pipeline/     ①②③ 各步骤；每步：组装提示词 → 调模型 → 解析 → 校验 → 重试
+  pipeline/     ①②③ 各步骤及单课完整编排（all.ts）、运行记录与用量日志
   methods/      教学方法的加载、规则渲染与检查
   llm/          模型接入（见下）
   render/       pptx/ 与 docx/ 渲染
   prompts/      提示词模板（.md），代码里不写长提示词
-  eval/         评测：运行评测课题、模型评审、生成报告（课题与评审标准在仓库根目录 eval/）
+  eval/         评测：运行评测课题、模型评审、生成报告（只依赖 pipeline/llm/schema，不反向依赖 cli/）
+docs/           实施计划（PLAN.md）、扩展指南（extending.md）、真实模型验收记录（eval-log.md）
 methods/<id>/   METHOD.md（方法论正文）+ constraints.json（可选）+ references/（可选）
 templates/      PPT 版式定义与母版
 eval/           评测课题（cases/）与评审标准（rubric.md）
@@ -74,7 +75,7 @@ tests/
 `src/llm/` 定义一个与厂商无关的接口（结构化输出生成、流式可选），pipeline 只依赖这个接口。两种实现：
 
 - **openai-compatible**：OpenAI 兼容的 Chat Completions 接口，`baseURL`、`apiKey`、`model` 来自 `.env`，覆盖 DeepSeek、Kimi、通义、GLM 等。
-- **chatgpt-plan**：用户用自己的 ChatGPT 订阅登录（OAuth），通过 Responses API 调用。参考 `reference/openmaic/code/chatgpt-plan/`。token 存在本地 `~/.config/teaching-design/`，文件权限 0600，绝不写进日志或项目目录。仅供订阅所有者本人使用。
+- **chatgpt-plan**（计划中，M7）：用户用自己的 ChatGPT 订阅登录（OAuth），通过 Responses API 调用。参考 `reference/openmaic/code/chatgpt-plan/`。token 存在本地 `~/.config/teaching-design/`，文件权限 0600，绝不写进日志或项目目录。仅供订阅所有者本人使用。
 
 规则：
 
@@ -104,7 +105,7 @@ tests/
 ## 开发约定
 
 - TypeScript（strict）+ Node.js LTS，包管理用 pnpm，测试用 vitest。
-- 依赖从严：新增依赖前确认确实需要，优先用 OpenMAIC 已验证过的（`pptxgenjs`、`docx`、`jsonrepair`、`zod`、`temml`、`mathml2omml`）。
+- 依赖从严：新增依赖前确认确实需要，优先用 OpenMAIC 已验证过的（`pptxgenjs`、`docx`、`jsonrepair`、`zod`、`temml`、`mathml2omml`、`fflate`）。
 - 不做用户没要求的重构或功能。
 - 完成一项改动前：类型检查、lint、测试全部通过。schema、规则检查、渲染都要有测试；渲染测试至少检查生成的文件能被打开且页数、备注正确。
 - Node.js ≥ 24，直接用 Node 的类型剥离运行 `.ts`，不经编译。因此只能用可擦除的 TS 语法（`erasableSyntaxOnly`：不用 enum、namespace、参数属性），相对导入写 `.ts` 扩展名。

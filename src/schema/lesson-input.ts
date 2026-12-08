@@ -20,8 +20,18 @@ export const LessonInputSchema = z.strictObject({
     .regex(/^[a-z0-9-]+$/, '只能含小写字母、数字和 -')
     .optional(),
   textbook: text.optional(),
-  /** 授课语言与术语处理，如"中文授课，Python 等术语保留英文"。不写时由模型按课题推断。 */
-  language: text.optional(),
+  /** 语言配置：可写单段说明（兼容旧格式），或分设教案/PPT/讲稿/术语语言。不写时由模型按课题推断。 */
+  language: z
+    .union([
+      text,
+      z.strictObject({
+        lessonPlan: text.optional(),
+        slides: text.optional(),
+        notes: text.optional(),
+        terminology: text.optional(),
+      }),
+    ])
+    .optional(),
   /** 学情备注。 */
   learners: text.optional(),
   /** 老师对这节课的其他要求。 */

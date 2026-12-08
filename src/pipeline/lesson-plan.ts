@@ -1,11 +1,10 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { z } from 'zod';
-import type { GenerateEvent } from '../llm/structured.ts';
 import {
   generateStructured,
-  GenerationFailedError,
   totalUsage,
+  type GenerateEvent,
   type GenerateResult,
 } from '../llm/structured.ts';
 import type { LlmProvider } from '../llm/types.ts';
@@ -15,9 +14,9 @@ import { renderPrompt } from '../prompts/load.ts';
 import type { Issue } from '../schema/issues.ts';
 import type { LessonInput } from '../schema/lesson-input.ts';
 import { LessonPlanSchema, parseLessonPlan, type LessonPlan } from '../schema/lesson-plan.ts';
-import type { Material } from './lesson-input.ts';
+import { renderMaterials, type Material } from './lesson-input.ts';
 import { sha256, updateRunRecord } from './run-record.ts';
-import { appendUsageLog, type UsageLogContext } from './usage-log.ts';
+import { withUsageLog, type UsageLogContext } from './usage-log.ts';
 
 /** 步骤①：课题信息 + 教学方法 → 教案 lesson-plan.json。 */
 
@@ -37,6 +36,17 @@ function renderMethod(method: Method): string {
   });
 }
 
+function renderLanguageInfo(language: LessonInput['language']): [string, string | undefined][] {
+  if (!language) return [];
+  if (typeof language === 'string') return [['授课语言', language]];
+  return [
+    ['教案语言', language.lessonPlan],
+    ['PPT 画面语言', language.slides],
+    ['PPT 讲稿语言', language.notes],
+    ['术语与标注', language.terminology],
+  ];
+}
+
 function renderInfo(input: LessonInput): string {
   const lines: [string, string | undefined][] = [
     ['课题', input.title],
@@ -45,25 +55,13 @@ function renderInfo(input: LessonInput): string {
     ['学科', input.subject],
     ['课时长度', `${String(input.durationMinutes)} 分钟`],
     ['教材版本', input.textbook ?? '未提供'],
-    ['授课语言', input.language],
+    ...renderLanguageInfo(input.language),
     ['学情备注', input.learners],
   ];
   return lines
     .filter((line): line is [string, string] => line[1] !== undefined)
     .map(([k, v]) => `- ${k}：${v}`)
     .join('\n');
-}
-
-/** 把资料包进 `<material>` 标记；资料里出现的结束标记会被转义，防止提前闭合。 */
-export function renderMaterials(materials: Material[]): string {
-  if (materials.length === 0) return '（老师没有提供资料）';
-  return materials
-    .map((m, i) => {
-      const name = m.name.replace(/["<>&\r\n]/g, '_');
-      const content = m.content.replace(/<\/(material)/gi, '<\\/$1');
-      return `<material index="${String(i + 1)}" name="${name}">\n${content.trim()}\n</material>`;
-    })
-    .join('\n\n');
 }
 
 export function buildLessonPlanPrompts(
@@ -195,26 +193,6 @@ export async function generateLessonPlan(
     },
   });
   return { ...result, planPath, attemptsDir };
-}
-
-/**
- * 运行生成，成功或校验失败都把每一轮的用量写进日志（失败的轮次同样花了 token）。
- * 网络错误没有拿到输出，也就没有用量可记。
- */
-export async function withUsageLog<T>(
-  log: UsageLogContext | undefined,
-  run: () => Promise<GenerateResult<T>>,
-): Promise<GenerateResult<T>> {
-  try {
-    const result = await run();
-    if (log) await appendUsageLog(log, result.attempts, true);
-    return result;
-  } catch (error) {
-    if (log && error instanceof GenerationFailedError) {
-      await appendUsageLog(log, error.attempts, false);
-    }
-    throw error;
-  }
 }
 
 /** 文件名里不能用的字符（含控制字符）。 */

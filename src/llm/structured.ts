@@ -2,7 +2,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { z } from 'zod';
 import { renderPrompt } from '../prompts/load.ts';
-import { safeParseZh, type Issue, type ParseResult } from '../schema/issues.ts';
+import { formatIssues, safeParseZh, type Issue, type ParseResult } from '../schema/issues.ts';
 import { parseJsonResponse } from './json-repair.ts';
 import { withNetworkRetry, type NetworkRetryEvent, type NetworkRetryOptions } from './retry.ts';
 import type { ChatMessage, LlmProvider } from './types.ts';
@@ -39,10 +39,26 @@ export interface GenerateOptions<T> {
   onEvent?: (event: GenerateEvent) => void;
 }
 
+export { formatIssues } from '../schema/issues.ts';
+
 export type GenerateEvent =
   | { type: 'attempt'; attempt: number; maxAttempts: number }
   | { type: 'network-retry'; attempt: number; retry: NetworkRetryEvent }
   | { type: 'rejected'; attempt: number; issues: Issue[] };
+
+/** 把生成过程事件格式化成终端或日志行（含尾部换行）。 */
+export function formatGenerateEvent(what: string, event: GenerateEvent): string {
+  switch (event.type) {
+    case 'attempt':
+      return `生成${what}：第 ${String(event.attempt)}/${String(event.maxAttempts)} 轮……\n`;
+    case 'network-retry': {
+      const { retry } = event;
+      return `  网络错误（${retry.reason}），${String(Math.round(retry.nextDelayMs / 1000))} 秒后重试（${String(retry.attempt)}/${String(retry.maxAttempts - 1)}）\n`;
+    }
+    case 'rejected':
+      return `  未通过校验（${String(event.issues.length)} 处）：\n${formatIssues(event.issues)}\n`;
+  }
+}
 
 export interface AttemptRecord {
   attempt: number;
@@ -86,8 +102,31 @@ export class GenerationFailedError extends Error {
   }
 }
 
-export function formatIssues(issues: Issue[]): string {
-  return issues.map((i) => `- ${i.path}：${i.message}`).join('\n');
+const ATTEMPTS_KEY = Symbol('attempts');
+
+interface ErrorWithAttempts {
+  [ATTEMPTS_KEY]?: AttemptRecord[];
+  usage?: UsageTotal;
+}
+
+/** 从抛出的错误（包括中途网络失败）里取出已完成轮次的记录。 */
+export function attemptsFromError(error: unknown): AttemptRecord[] | undefined {
+  if (error instanceof GenerationFailedError) return error.attempts;
+  if (typeof error === 'object' && error !== null) {
+    return (error as ErrorWithAttempts)[ATTEMPTS_KEY];
+  }
+  return undefined;
+}
+
+/** 从抛出的错误里取出已累计的 token 用量。 */
+export function usageFromError(error: unknown): UsageTotal | undefined {
+  if (error instanceof GenerationFailedError) return error.usage;
+  if (typeof error === 'object' && error !== null) {
+    const usage = (error as { usage?: UsageTotal }).usage;
+    if (usage !== undefined) return usage;
+  }
+  const attempts = attemptsFromError(error);
+  return attempts && attempts.length > 0 ? totalUsage(attempts) : undefined;
 }
 
 /** 校验一轮输出，返回解析好的值或错误列表。 */
@@ -95,12 +134,20 @@ function evaluate<T>(raw: string, truncated: boolean, options: GenerateOptions<T
   if (raw.trim() === '') {
     return { ok: false, issues: [{ path: '(输出)', message: '输出为空' }] };
   }
+  if (truncated) {
+    return {
+      ok: false,
+      issues: [
+        { path: '(输出)', message: '输出因长度上限被截断，内容不完整；请精简内容后完整输出' },
+      ],
+    };
+  }
   const json = parseJsonResponse(raw);
   if (json === undefined) {
-    const message = truncated
-      ? '输出因长度上限被截断，JSON 不完整；请精简内容后完整输出'
-      : '输出不是合法的 JSON，修复后仍无法解析';
-    return { ok: false, issues: [{ path: '(输出)', message }] };
+    return {
+      ok: false,
+      issues: [{ path: '(输出)', message: '输出不是合法的 JSON，修复后仍无法解析' }],
+    };
   }
   const parsed = options.parse ? options.parse(json) : safeParseZh(options.schema, json);
   if (!parsed.ok) return parsed;
@@ -130,51 +177,66 @@ export async function generateStructured<T>(
   let messages = base;
   const attempts: AttemptRecord[] = [];
 
-  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
-    options.onEvent?.({ type: 'attempt', attempt, maxAttempts });
-    const result = await withNetworkRetry(
-      () => provider.complete({ messages, jsonSchema, signal }),
-      {
-        ...options.network,
-        signal,
-        onRetry: (retry) => options.onEvent?.({ type: 'network-retry', attempt, retry }),
-      },
-    );
-
-    const record: AttemptRecord = {
-      attempt,
-      raw: result.text,
-      issues: [],
-      ...(result.usage ? { usage: result.usage } : {}),
-    };
-    attempts.push(record);
-    if (attemptsDir) {
-      record.rawPath = join(attemptsDir, `${label}-${String(attempt)}.txt`);
-      await writeFile(record.rawPath, result.text);
-    }
-
-    const evaluated = evaluate(result.text, result.truncated === true, options);
-    if (evaluated.ok) return { value: evaluated.value, attempts };
-
-    record.issues = evaluated.issues;
-    if (attemptsDir) {
-      await writeFile(
-        join(attemptsDir, `${label}-${String(attempt)}.issues.json`),
-        JSON.stringify(evaluated.issues, null, 2) + '\n',
+  try {
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      options.onEvent?.({ type: 'attempt', attempt, maxAttempts });
+      const result = await withNetworkRetry(
+        () => provider.complete({ messages, jsonSchema, signal }),
+        {
+          ...options.network,
+          signal,
+          onRetry: (retry) => options.onEvent?.({ type: 'network-retry', attempt, retry }),
+        },
       );
+
+      const record: AttemptRecord = {
+        attempt,
+        raw: result.text,
+        issues: [],
+        ...(result.usage ? { usage: result.usage } : {}),
+      };
+      attempts.push(record);
+      if (attemptsDir) {
+        record.rawPath = join(attemptsDir, `${label}-${String(attempt)}.txt`);
+        await writeFile(record.rawPath, result.text);
+      }
+
+      const evaluated = evaluate(result.text, result.truncated === true, options);
+      if (evaluated.ok) return { value: evaluated.value, attempts };
+
+      record.issues = evaluated.issues;
+      if (attemptsDir) {
+        await writeFile(
+          join(attemptsDir, `${label}-${String(attempt)}.issues.json`),
+          JSON.stringify(evaluated.issues, null, 2) + '\n',
+        );
+      }
+      options.onEvent?.({ type: 'rejected', attempt, issues: evaluated.issues });
+
+      // 只带上最近一轮的输出和错误，避免对话随轮数增长。
+      messages = [
+        ...base,
+        { role: 'assistant', content: result.text },
+        {
+          role: 'user',
+          content: renderPrompt('retry-feedback', { issues: formatIssues(evaluated.issues) }),
+        },
+      ];
     }
-    options.onEvent?.({ type: 'rejected', attempt, issues: evaluated.issues });
 
-    // 只带上最近一轮的输出和错误，避免对话随轮数增长。
-    messages = [
-      ...base,
-      { role: 'assistant', content: result.text },
-      {
-        role: 'user',
-        content: renderPrompt('retry-feedback', { issues: formatIssues(evaluated.issues) }),
-      },
-    ];
+    throw new GenerationFailedError(label, attempts, attemptsDir);
+  } catch (error) {
+    if (
+      attempts.length > 0 &&
+      !(error instanceof GenerationFailedError) &&
+      typeof error === 'object' &&
+      error !== null &&
+      Object.isExtensible(error)
+    ) {
+      const target = error as ErrorWithAttempts;
+      if (target[ATTEMPTS_KEY] === undefined) target[ATTEMPTS_KEY] = attempts;
+      if (target.usage === undefined) target.usage = totalUsage(attempts);
+    }
+    throw error;
   }
-
-  throw new GenerationFailedError(label, attempts, attemptsDir);
 }
