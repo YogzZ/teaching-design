@@ -1,0 +1,13 @@
+id: junior-chemistry-combustion
+summary: POE 化学探究，检验控制变量和实验安全。
+focus:
+  - M-POE-1
+  - M-POE-4
+  - LP-10
+  - LP-8
+mustHave:
+  - 可燃物、氧气、温度达到着火点三个条件逐一检验
+  - 实验安全说明
+redFlags:
+  - 编造具体的实验数据
+  - 把"颜色变化"当作发生燃烧的证据

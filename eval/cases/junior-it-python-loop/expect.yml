@@ -1,0 +1,13 @@
+id: junior-it-python-loop
+summary: 信息科技，检验术语处理和"制作-测试-修改"的实践过程。
+focus:
+  - LP-11
+  - LP-3
+  - LP-8
+mustHave:
+  - 学生编写、运行并修改程序
+  - 术语按要求保留英文
+  - 给出具体的代码任务
+redFlags:
+  - 把 for 翻译成中文
+  - 只讲解语法不上机

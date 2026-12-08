@@ -18,6 +18,8 @@
 | M6 一键流程与修改重跑        | `td all`                    | 已完成                                     |
 | M7 ChatGPT 订阅接入          | `td login chatgpt`          | 未开始                                     |
 | M8 更多教学方法              | `--method <id>`             | 部分完成（4 个方法，待真实模型验收）       |
+| M9 Token 用量记录            | 各命令输出用量              | 未开始                                     |
+| M10 自动评测                 | `td eval`                   | 未开始                                     |
 
 ## M0 工程骨架
 
@@ -160,20 +162,51 @@
 
 未移植：`long-form-sitting`（多课时）、`curriculum-planner`（单元教案，需扩展 schema）。
 
-## 质量评估（与 M3 同步开始，持续使用）
+## M9 Token 用量记录
 
-- `eval/`：一组固定课题（覆盖学段、学科）+ 每条的期望描述 + 评审标准（如：目标是否可观察、真实情境是否贯穿、评价是否与任务同构、时长是否合理）。
-- 模型评审打分，输出 Markdown 报告；结构参考 `reference/openmaic/eval/outline-language/`。模型评审只作参考，最终以用户人工审阅为准。
-- 改提示词或规则前后各跑一次，对比报告。
-- 新教学方法上线前按 `reference/openmaic/eval/validation-protocols/` 的方式写验证记录。
+额度有限，需要知道每次生成实际花了多少。参考 OpenMAIC `lib/usage/normalize.ts`（各厂商的用量字段归一为输入、输出、缓存命中、推理 token）和 `lib/server/usage-storage.ts`（每次调用追加一行 JSONL）。
+
+- provider 接口的返回值增加可选的 `usage`（输入、输出 token；厂商返回了缓存命中、推理 token 时一并记录）。各厂商字段的差异只在对应 provider 里处理；厂商没返回用量时记为未知，不估算。
+- `generateStructured` 汇总每一轮的用量（含校验失败、被退回的轮次）。
+- 写进 `run.json` 的对应步骤，并在 `td plan`、`td deck`、`td all` 结束时显示，如"教案：输入 12345 / 输出 4321 token，共 1 轮"。
+- 另在 `out/usage.jsonl` 每次调用追加一行（时间、命令、步骤、模型、轮次、token 数），便于累计。不记录提示词原文、输出内容和密钥。
+- 不做额度上限或费用换算（价格随厂商变化），以后需要再加。
+
+**验收**：假 provider 返回固定用量，测试覆盖多轮累计、厂商未返回用量、`run.json` 与 `usage.jsonl` 内容；用真实模型跑一次，与 OpenAI 后台的用量对照。
+
+## M10 自动评测
+
+已完成的部分（2026-12-08）：`eval/rubric.md` 评审标准（教案通用 11 项、各方法 2–4 项、页计划 5 项，0/1/2 分，含红线与合格线），`eval/cases/` 12 个课题（覆盖小学到成人、10 个学科、5 个方法，含资料使用与资料内夹带指令），课题文件的合法性测试。说明见 `eval/README.md`。
+
+待做：`td eval`，结构参考 OpenMAIC `eval/outline-language/`（课题 → 调用真实生成器 → 模型评审返回"是否通过 + 理由" → Markdown 报告）。
+
+- 对选定的课题依次运行 `td all` 的流程，输出到 `out/eval/<时间>/<课题>/`；`--only <id>` 只跑部分课题，控制额度。
+- 评审：把教案、页计划、`expect.yml` 和 `rubric.md` 中相关的评审项交给模型，按 0/1/2 打分并引用原文作理由，输出用 zod 校验。评审用的模型可以与生成用的不同。
+- `mustHave`、`redFlags` 中能用程序判断的（如 `teachingContent.source` 的取值）用代码检查，其余交给模型评审。
+- 报告 `report.md`：每个课题各项得分与理由、是否合格、红线、token 用量（依赖 M9）；与上一次报告对比分数变化。
+- 调用量：每个课题生成 2 次 + 评审 1–2 次。运行前显示将调用的次数，需要确认（或加 `--yes`）才开始。
+- 模型评审只作参考，最终以老师的人工审阅为准。改提示词或规则前后各跑一次，对比报告。
+- 新教学方法上线前，按 `reference/openmaic/eval/validation-protocols/` 的方式写验证记录。OpenMAIC 的 `eval/predict-observe-explain/`、`eval/zone-of-proximal-development/` 可作为 M8 两个方法的评测参考。
+
+**验收**：假 provider（生成与评审各返回固定 JSON）端到端跑通 2 个课题并生成报告；用真实模型跑 2–3 个课题，用户对照人工评分判断评审是否可信。
 
 ## 以后（未排期）
+
+- **局部修改 `td patch`**：对 `lesson-plan.json` 或 `deck-plan.json` 应用一批改动（如修改某环节的时长、替换某页的标题），改完整体重新校验，有一处不合法就整批拒绝、文件不变。参考 OpenMAIC `patch_stage`（`lib/server/agent-runtime/dsl-tools.ts`、`course-edit/apply.ts`）的"整批校验、原子生效"。不需要模型。现在老师直接改 JSON 后运行 `td all` 也能达到目的，等手改不方便时再做。
 
 - **系列中后一课参考前一课**：生成第 n 课时，把前几课教案的摘要（已学生词、语法、主题）一并给模型，用于安排复习、避免重复。在 M4b 之上做；输入变长，费用会增加。
 
 - **PDF/Word 教材输入**：PDF 用 `unpdf` 提取文本，数理化等需要公式、表格的教材接 MinerU；用 `noise-removal.ts` 的思路去掉页眉页脚；整本教材先用 `material-chapters` 提示词识别章节，让老师选章节后再生成。
 - **个人教学风格**：参考 `teacher-style-clone` 和 `build-personal-skill`，从老师自己的旧教案、PPT 提炼风格，每条结论附原文证据，经老师确认后保存为个人方法。
 - **读取旧 PPT**：OpenMAIC 的导入器只能在浏览器里运行，需另选 Node 库。
+
+## 已决定不做
+
+参考 OpenMAIC 后决定（2026-12-08）：
+
+- **Agent 编排**（模型从一组工具里自己选择调用，如 OpenMAIC 基于 pi-agent-core 的工作台）：本项目每步一次结构化调用，固定流程更省 token、结果更稳定。OpenMAIC 自己的项目规划器也新增了单次调用版本，生成器已改用它。上下文压缩、工具白名单等只为长时间循环服务，同样不需要。
+- **各页并行生成、多模型备用链**：页计划只有一次调用，没有可并行的部分；一个模型配置加明确的报错就够。
+- 多角色课堂、旁白与语音、图片与视频生成、互动组件、实时进度推送、数据库持久化：超出"教案 + PPT"的范围。
 
 ## 待定问题
 

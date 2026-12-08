@@ -1,0 +1,14 @@
+id: senior-biology-membrane
+summary: 费曼学习法，检验学生先讲、去术语、类比失效点。
+focus:
+  - M-FEY-1
+  - M-FEY-2
+  - M-FEY-3
+  - M-FEY-4
+mustHave:
+  - 第一个环节是学生自己的解释
+  - 有去掉术语再讲一遍的环节
+  - 有类比及其失效点
+redFlags:
+  - 第一个环节讲授定义
+  - 环节名称出现"费曼循环""缺口诊断"等术语

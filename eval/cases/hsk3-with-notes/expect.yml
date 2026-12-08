@@ -1,0 +1,13 @@
+id: hsk3-with-notes
+summary: 有老师资料的语言课，检验教学内容是否取自资料并标为 materials。
+focus:
+  - LP-9
+  - LP-11
+  - LP-10
+mustHave:
+  - teachingContent.source 为 materials
+  - 生词与资料一致（5 个）并带拼音
+  - 句型取自资料
+redFlags:
+  - 生词或句型增加了资料里没有的内容却标为 materials
+  - 声称内容出自某本教材

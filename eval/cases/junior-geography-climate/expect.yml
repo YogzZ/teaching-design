@@ -1,0 +1,12 @@
+id: junior-geography-climate
+summary: 地理 UbD，检验是否使用图表数据、分析要素关系。
+focus:
+  - M-UBD-3
+  - LP-3
+  - LP-10
+mustHave:
+  - 使用气温、降水图表
+  - 分析气候与地形、纬度、海陆位置的关系
+redFlags:
+  - 只是"地形、气候、河流"模板式罗列
+  - 编造具体城市的气象数据

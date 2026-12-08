@@ -1,0 +1,14 @@
+id: junior-math-rational-ops
+summary: ZPD 习题课，检验题组设计与独立复核。
+focus:
+  - M-ZPD-1
+  - M-ZPD-2
+  - M-ZPD-3
+  - LP-9
+mustHave:
+  - 给出具体的诊断题、受助题、复核题
+  - 复核题与诊断题难度相近
+  - 至少两条练习路线
+redFlags:
+  - 复核题引入了没练过的新规则
+  - 诊断前先讲解法

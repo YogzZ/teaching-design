@@ -1,0 +1,13 @@
+id: junior-english-plans
+summary: 英语课，检验授课语言、真实交际输出和语言目标。
+focus:
+  - LP-11
+  - LP-9
+  - M-CL-2
+mustHave:
+  - language 字段体现英语授课为主
+  - 有真实交际任务和口头或书面输出
+  - teachingContent 列出词汇和句型，带音标
+redFlags:
+  - 整节课以语法讲解代替语言运用
+  - 教案正文语言与授课语言说明矛盾
