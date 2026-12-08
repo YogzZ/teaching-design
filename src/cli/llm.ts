@@ -1,0 +1,57 @@
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
+import { createProvider, loadLlmConfig, type LlmProvider } from '../llm/index.ts';
+import { formatIssues, type GenerateEvent } from '../llm/structured.ts';
+import type { Io } from './io.ts';
+
+/** 需要调用模型的命令共用的依赖与辅助函数。 */
+export interface LlmDeps {
+  /** 测试时注入假 provider；不给时按环境变量创建。 */
+  provider?: LlmProvider;
+  env?: Record<string, string | undefined>;
+  cwd?: string;
+}
+
+/** 读取 .env（如果有），已存在的环境变量不会被覆盖。 */
+function envWithDotEnv(cwd: string): Record<string, string | undefined> {
+  const path = join(cwd, '.env');
+  if (existsSync(path)) process.loadEnvFile(path);
+  return process.env;
+}
+
+export function resolveProvider(deps: LlmDeps, cwd: string): LlmProvider {
+  return deps.provider ?? createProvider(loadLlmConfig(deps.env ?? envWithDotEnv(cwd)));
+}
+
+/** 解析 --max-attempts；不合法时返回错误信息。 */
+export function parseMaxAttempts(
+  raw: string | undefined,
+): { ok: true; value: number | undefined } | { ok: false; message: string } {
+  if (raw === undefined) return { ok: true, value: undefined };
+  const value = Number(raw);
+  return Number.isInteger(value) && value >= 1
+    ? { ok: true, value }
+    : { ok: false, message: `--max-attempts 必须是正整数，实际为 "${raw}"` };
+}
+
+export function progress(io: Io, what: string) {
+  return (event: GenerateEvent) => {
+    switch (event.type) {
+      case 'attempt':
+        io.err(`生成${what}：第 ${String(event.attempt)}/${String(event.maxAttempts)} 轮……\n`);
+        break;
+      case 'network-retry': {
+        const { retry } = event;
+        io.err(
+          `  网络错误（${retry.reason}），${String(Math.round(retry.nextDelayMs / 1000))} 秒后重试（${String(retry.attempt)}/${String(retry.maxAttempts - 1)}）\n`,
+        );
+        break;
+      }
+      case 'rejected':
+        io.err(
+          `  未通过校验（${String(event.issues.length)} 处）：\n${formatIssues(event.issues)}\n`,
+        );
+        break;
+    }
+  };
+}

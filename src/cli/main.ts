@@ -4,11 +4,18 @@ import { defaultIo, EXIT, type Io } from './io.ts';
 
 export type { Io } from './io.ts';
 
+/** 终端显示宽度：CJK 字符占两列。 */
+function columns(text: string): number {
+  let width = 0;
+  for (const char of text) width += /[\u2E80-\uFFEF]/.test(char) ? 2 : 1;
+  return width;
+}
+
 export function helpText(): string {
-  const width = Math.max(...commands.map((c) => c.usage.length));
+  const width = Math.max(...commands.map((c) => columns(c.usage)));
   const lines = commands.map((c) => {
     const status = c.run ? '' : `（未实现，${c.milestone}）`;
-    return `  ${c.usage.padEnd(width)}  ${c.summary}${status}`;
+    return `  ${c.usage}${' '.repeat(width - columns(c.usage))}  ${c.summary}${status}`;
   });
   return [
     '用法：td <命令> [参数]',

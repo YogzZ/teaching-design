@@ -1,4 +1,5 @@
 import { runCheck } from './check.ts';
+import { runDeck, runPptx } from './deck.ts';
 import { runDocx } from './docx.ts';
 import { runPlan } from './plan.ts';
 import type { Io } from './io.ts';
@@ -36,11 +37,18 @@ export const commands: Command[] = [
   },
   {
     name: 'deck',
-    usage: 'deck <lesson-plan.json>',
+    usage: 'deck <lesson-plan.json> [-o <deck-plan.json>] [--force]',
     summary: '由教案生成 PPT 页计划 deck-plan.json',
     milestone: 'M5',
+    run: (args, io) => runDeck(args, io),
   },
-  { name: 'pptx', usage: 'pptx <deck-plan.json>', summary: '页计划渲染为 PPT', milestone: 'M5' },
+  {
+    name: 'pptx',
+    usage: 'pptx <deck-plan.json> [-o <文件.pptx>]',
+    summary: '页计划渲染为 PPT',
+    milestone: 'M5',
+    run: (args, io) => runPptx(args, io),
+  },
   { name: 'all', usage: 'all <lesson.yml>', summary: '一键生成教案、Word 与 PPT', milestone: 'M6' },
   { name: 'login', usage: 'login chatgpt', summary: '用 ChatGPT 订阅登录', milestone: 'M7' },
   { name: 'logout', usage: 'logout chatgpt', summary: '退出 ChatGPT 订阅登录', milestone: 'M7' },

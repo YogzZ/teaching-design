@@ -14,6 +14,8 @@ cp .env.example .env      # 填写模型地址、密钥、模型名
 pnpm td plan lesson.yml   # 生成 out/<课题>/lesson-plan.json
 pnpm td check out/浮力/lesson-plan.json -m core-literacy
 pnpm td docx out/浮力/lesson-plan.json    # 导出 Word：out/浮力/lesson-plan.docx
+pnpm td deck out/浮力/lesson-plan.json    # 生成页计划：out/浮力/deck-plan.json
+pnpm td pptx out/浮力/deck-plan.json      # 导出 PPT：out/浮力/deck.pptx
 ```
 
 `lesson.yml` 示例（`materials` 路径相对于 lesson.yml，目前只支持 .txt / .md）：
@@ -33,4 +35,4 @@ materials:
   - notes.md
 ```
 
-`td plan` 不会覆盖已有的 `lesson-plan.json`（可能有你手改的内容），需要重新生成时加 `--force`。每轮模型原始输出保存在 `out/<课题>/attempts/<时间>/`。
+`td plan`、`td deck` 不会覆盖已有的 `lesson-plan.json`、`deck-plan.json`（可能有你手改的内容），需要重新生成时加 `--force`。`td docx`、`td pptx` 的产物是派生文件，直接覆盖。每轮模型原始输出保存在 `out/<课题>/attempts/<时间>/`。

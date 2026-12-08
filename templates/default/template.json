@@ -1,0 +1,684 @@
+{
+  "id": "default",
+  "name": "默认模板",
+  "slide": {
+    "width": 13.333,
+    "height": 7.5
+  },
+  "theme": {
+    "fontFace": "微软雅黑",
+    "colors": {
+      "primary": "1F4E79",
+      "accent": "C55A11",
+      "text": "262626",
+      "muted": "595959",
+      "light": "EAF1FB",
+      "white": "FFFFFF",
+      "line": "BFBFBF"
+    }
+  },
+  "firstLayout": "cover",
+  "layouts": [
+    {
+      "id": "cover",
+      "name": "封面",
+      "master": "cover",
+      "objectivesOptional": true,
+      "purpose": "第一页。课题名称和课程信息",
+      "slots": [
+        {
+          "id": "title",
+          "label": "课题",
+          "kind": "text",
+          "required": true,
+          "maxChars": 20,
+          "box": {
+            "x": 0.8,
+            "y": 2.2,
+            "w": 11.73,
+            "h": 2.0,
+            "fontSize": 44,
+            "bold": true,
+            "color": "white",
+            "align": "center",
+            "valign": "middle"
+          }
+        },
+        {
+          "id": "subtitle",
+          "label": "副标题",
+          "kind": "text",
+          "required": false,
+          "maxChars": 24,
+          "box": {
+            "x": 0.8,
+            "y": 4.4,
+            "w": 11.73,
+            "h": 0.8,
+            "fontSize": 24,
+            "color": "white",
+            "align": "center",
+            "valign": "middle"
+          },
+          "hint": "如年级、学科、教材章节"
+        }
+      ]
+    },
+    {
+      "id": "objectives",
+      "name": "学习目标",
+      "master": "content",
+      "purpose": "向学生说明本课要做到什么，用学生能看懂的话改写教学目标",
+      "slots": [
+        {
+          "id": "title",
+          "label": "页标题",
+          "kind": "text",
+          "required": true,
+          "maxChars": 18,
+          "hint": "写本页学生要发现或完成的事，不用「知识讲解」「课堂总结」这类空泛标题",
+          "box": {
+            "x": 0.6,
+            "y": 0.35,
+            "w": 12.1,
+            "h": 0.95,
+            "fontSize": 30,
+            "bold": true,
+            "color": "primary",
+            "valign": "middle"
+          }
+        },
+        {
+          "id": "items",
+          "label": "目标",
+          "kind": "list",
+          "required": true,
+          "maxItems": 4,
+          "maxItemChars": 36,
+          "box": {
+            "x": 0.8,
+            "y": 1.65,
+            "w": 11.7,
+            "h": 5.1,
+            "fontSize": 24,
+            "color": "text"
+          },
+          "hint": "每条一个目标，用「我能……」等学生视角的说法"
+        }
+      ]
+    },
+    {
+      "id": "scenario",
+      "name": "问题情境",
+      "master": "content",
+      "purpose": "呈现真实情境和待解决的问题，常用于导入或迁移检验",
+      "slots": [
+        {
+          "id": "title",
+          "label": "页标题",
+          "kind": "text",
+          "required": true,
+          "maxChars": 18,
+          "hint": "写本页学生要发现或完成的事，不用「知识讲解」「课堂总结」这类空泛标题",
+          "box": {
+            "x": 0.6,
+            "y": 0.35,
+            "w": 12.1,
+            "h": 0.95,
+            "fontSize": 30,
+            "bold": true,
+            "color": "primary",
+            "valign": "middle"
+          }
+        },
+        {
+          "id": "context",
+          "label": "情境描述",
+          "kind": "text",
+          "required": true,
+          "maxChars": 90,
+          "box": {
+            "x": 0.8,
+            "y": 1.65,
+            "w": 11.7,
+            "h": 2.6,
+            "fontSize": 24,
+            "color": "text"
+          }
+        },
+        {
+          "id": "question",
+          "label": "核心问题",
+          "kind": "text",
+          "required": true,
+          "maxChars": 40,
+          "box": {
+            "x": 0.8,
+            "y": 4.5,
+            "w": 11.7,
+            "h": 1.6,
+            "fontSize": 28,
+            "bold": true,
+            "color": "accent",
+            "fill": "light",
+            "align": "center",
+            "valign": "middle"
+          },
+          "hint": "一个需要学生思考的具体问题"
+        }
+      ]
+    },
+    {
+      "id": "explain",
+      "name": "讲解",
+      "master": "content",
+      "purpose": "概念、规律、方法的要点。学生探究得出结论之后再用",
+      "slots": [
+        {
+          "id": "title",
+          "label": "页标题",
+          "kind": "text",
+          "required": true,
+          "maxChars": 18,
+          "hint": "写本页学生要发现或完成的事，不用「知识讲解」「课堂总结」这类空泛标题",
+          "box": {
+            "x": 0.6,
+            "y": 0.35,
+            "w": 12.1,
+            "h": 0.95,
+            "fontSize": 30,
+            "bold": true,
+            "color": "primary",
+            "valign": "middle"
+          }
+        },
+        {
+          "id": "points",
+          "label": "要点",
+          "kind": "list",
+          "required": true,
+          "maxItems": 5,
+          "maxItemChars": 30,
+          "box": {
+            "x": 0.8,
+            "y": 1.65,
+            "w": 11.7,
+            "h": 5.1,
+            "fontSize": 24,
+            "color": "text"
+          },
+          "hint": "关键词、短语、定义、公式，不写口语句子"
+        }
+      ]
+    },
+    {
+      "id": "image-text",
+      "name": "图文",
+      "master": "content",
+      "purpose": "需要一张图（照片、示意图、实验装置）配合说明时使用",
+      "slots": [
+        {
+          "id": "title",
+          "label": "页标题",
+          "kind": "text",
+          "required": true,
+          "maxChars": 18,
+          "hint": "写本页学生要发现或完成的事，不用「知识讲解」「课堂总结」这类空泛标题",
+          "box": {
+            "x": 0.6,
+            "y": 0.35,
+            "w": 12.1,
+            "h": 0.95,
+            "fontSize": 30,
+            "bold": true,
+            "color": "primary",
+            "valign": "middle"
+          }
+        },
+        {
+          "id": "image",
+          "label": "图片说明",
+          "kind": "text",
+          "required": true,
+          "maxChars": 30,
+          "box": {
+            "x": 0.8,
+            "y": 1.65,
+            "w": 5.6,
+            "h": 5.0,
+            "fontSize": 18,
+            "color": "muted",
+            "style": "placeholder",
+            "align": "center",
+            "valign": "middle"
+          },
+          "hint": "描述这里要放什么图，如「轮船与石块的对比照片」；不生成图片，老师自行替换"
+        },
+        {
+          "id": "points",
+          "label": "说明要点",
+          "kind": "list",
+          "required": true,
+          "maxItems": 4,
+          "maxItemChars": 26,
+          "box": {
+            "x": 6.8,
+            "y": 1.65,
+            "w": 5.7,
+            "h": 5.0,
+            "fontSize": 22,
+            "color": "text"
+          }
+        }
+      ]
+    },
+    {
+      "id": "compare",
+      "name": "对比",
+      "master": "content",
+      "purpose": "并列比较两种情况、观点、方法或数据",
+      "slots": [
+        {
+          "id": "title",
+          "label": "页标题",
+          "kind": "text",
+          "required": true,
+          "maxChars": 18,
+          "hint": "写本页学生要发现或完成的事，不用「知识讲解」「课堂总结」这类空泛标题",
+          "box": {
+            "x": 0.6,
+            "y": 0.35,
+            "w": 12.1,
+            "h": 0.95,
+            "fontSize": 30,
+            "bold": true,
+            "color": "primary",
+            "valign": "middle"
+          }
+        },
+        {
+          "id": "leftTitle",
+          "label": "左栏标题",
+          "kind": "text",
+          "required": true,
+          "maxChars": 10,
+          "box": {
+            "x": 0.8,
+            "y": 1.65,
+            "w": 5.65,
+            "h": 0.7,
+            "fontSize": 24,
+            "bold": true,
+            "color": "white",
+            "fill": "primary",
+            "align": "center",
+            "valign": "middle"
+          }
+        },
+        {
+          "id": "leftPoints",
+          "label": "左栏要点",
+          "kind": "list",
+          "required": true,
+          "maxItems": 4,
+          "maxItemChars": 24,
+          "box": {
+            "x": 0.8,
+            "y": 2.45,
+            "w": 5.65,
+            "h": 4.3,
+            "fontSize": 22,
+            "color": "text"
+          }
+        },
+        {
+          "id": "rightTitle",
+          "label": "右栏标题",
+          "kind": "text",
+          "required": true,
+          "maxChars": 10,
+          "box": {
+            "x": 6.85,
+            "y": 1.65,
+            "w": 5.65,
+            "h": 0.7,
+            "fontSize": 24,
+            "bold": true,
+            "color": "white",
+            "fill": "accent",
+            "align": "center",
+            "valign": "middle"
+          }
+        },
+        {
+          "id": "rightPoints",
+          "label": "右栏要点",
+          "kind": "list",
+          "required": true,
+          "maxItems": 4,
+          "maxItemChars": 24,
+          "box": {
+            "x": 6.85,
+            "y": 2.45,
+            "w": 5.65,
+            "h": 4.3,
+            "fontSize": 22,
+            "color": "text"
+          }
+        }
+      ]
+    },
+    {
+      "id": "steps",
+      "name": "活动步骤",
+      "master": "content",
+      "purpose": "学生活动、实验或小组任务的操作步骤",
+      "slots": [
+        {
+          "id": "title",
+          "label": "页标题",
+          "kind": "text",
+          "required": true,
+          "maxChars": 18,
+          "hint": "写本页学生要发现或完成的事，不用「知识讲解」「课堂总结」这类空泛标题",
+          "box": {
+            "x": 0.6,
+            "y": 0.35,
+            "w": 12.1,
+            "h": 0.95,
+            "fontSize": 30,
+            "bold": true,
+            "color": "primary",
+            "valign": "middle"
+          }
+        },
+        {
+          "id": "steps",
+          "label": "步骤",
+          "kind": "list",
+          "required": true,
+          "maxItems": 5,
+          "maxItemChars": 24,
+          "box": {
+            "x": 0.8,
+            "y": 1.65,
+            "w": 11.7,
+            "h": 4.2,
+            "fontSize": 24,
+            "color": "text"
+          },
+          "hint": "每步一个动作",
+          "minItems": 2,
+          "numbered": true
+        },
+        {
+          "id": "requirement",
+          "label": "任务要求",
+          "kind": "text",
+          "required": false,
+          "maxChars": 50,
+          "box": {
+            "x": 0.8,
+            "y": 5.95,
+            "w": 11.7,
+            "h": 1.0,
+            "fontSize": 20,
+            "color": "muted"
+          },
+          "hint": "时间、分组、要交的成果"
+        }
+      ]
+    },
+    {
+      "id": "exercise",
+      "name": "练习",
+      "master": "content",
+      "purpose": "练习题、检测题或诊断错误认识的题目，一页一题",
+      "slots": [
+        {
+          "id": "title",
+          "label": "页标题",
+          "kind": "text",
+          "required": true,
+          "maxChars": 18,
+          "hint": "写本页学生要发现或完成的事，不用「知识讲解」「课堂总结」这类空泛标题",
+          "box": {
+            "x": 0.6,
+            "y": 0.35,
+            "w": 12.1,
+            "h": 0.95,
+            "fontSize": 30,
+            "bold": true,
+            "color": "primary",
+            "valign": "middle"
+          }
+        },
+        {
+          "id": "question",
+          "label": "题目",
+          "kind": "text",
+          "required": true,
+          "maxChars": 70,
+          "box": {
+            "x": 0.8,
+            "y": 1.65,
+            "w": 11.7,
+            "h": 2.0,
+            "fontSize": 24,
+            "color": "text"
+          }
+        },
+        {
+          "id": "options",
+          "label": "选项",
+          "kind": "list",
+          "required": false,
+          "maxItems": 4,
+          "maxItemChars": 26,
+          "box": {
+            "x": 0.8,
+            "y": 3.8,
+            "w": 11.7,
+            "h": 3.0,
+            "fontSize": 22,
+            "color": "text"
+          },
+          "hint": "选择题的选项，每条以 A. B. C. D. 开头；非选择题省略"
+        },
+        {
+          "id": "answer",
+          "label": "参考答案与解析",
+          "kind": "text",
+          "required": true,
+          "maxChars": 300,
+          "hint": "不上屏，写进备注",
+          "target": "notes"
+        }
+      ]
+    },
+    {
+      "id": "vocabulary",
+      "name": "生词",
+      "master": "content",
+      "purpose": "语言课的生词表，内容取自教案的 teachingContent.vocabulary",
+      "slots": [
+        {
+          "id": "title",
+          "label": "页标题",
+          "kind": "text",
+          "required": true,
+          "maxChars": 18,
+          "hint": "写本页学生要发现或完成的事，不用「知识讲解」「课堂总结」这类空泛标题",
+          "box": {
+            "x": 0.6,
+            "y": 0.35,
+            "w": 12.1,
+            "h": 0.95,
+            "fontSize": 30,
+            "bold": true,
+            "color": "primary",
+            "valign": "middle"
+          }
+        },
+        {
+          "id": "words",
+          "label": "生词",
+          "kind": "table",
+          "required": true,
+          "maxRows": 8,
+          "columns": [
+            {
+              "id": "term",
+              "label": "词语",
+              "maxChars": 6,
+              "required": true,
+              "width": 0.22
+            },
+            {
+              "id": "reading",
+              "label": "读音",
+              "maxChars": 8,
+              "required": false,
+              "width": 0.3
+            },
+            {
+              "id": "gloss",
+              "label": "释义",
+              "maxChars": 14,
+              "required": false,
+              "width": 0.48
+            }
+          ],
+          "box": {
+            "x": 0.8,
+            "y": 1.65,
+            "w": 11.7,
+            "h": 5.2,
+            "fontSize": 20,
+            "color": "text"
+          }
+        }
+      ]
+    },
+    {
+      "id": "pattern",
+      "name": "句型",
+      "master": "content",
+      "purpose": "语言课的语法点或句型，内容取自教案的 teachingContent.grammar",
+      "slots": [
+        {
+          "id": "title",
+          "label": "页标题",
+          "kind": "text",
+          "required": true,
+          "maxChars": 18,
+          "hint": "写本页学生要发现或完成的事，不用「知识讲解」「课堂总结」这类空泛标题",
+          "box": {
+            "x": 0.6,
+            "y": 0.35,
+            "w": 12.1,
+            "h": 0.95,
+            "fontSize": 30,
+            "bold": true,
+            "color": "primary",
+            "valign": "middle"
+          }
+        },
+        {
+          "id": "pattern",
+          "label": "句型结构",
+          "kind": "text",
+          "required": true,
+          "maxChars": 18,
+          "box": {
+            "x": 0.8,
+            "y": 1.75,
+            "w": 11.7,
+            "h": 1.3,
+            "fontSize": 32,
+            "bold": true,
+            "color": "accent",
+            "fill": "light",
+            "align": "center",
+            "valign": "middle"
+          },
+          "hint": "如「打算 + 动词短语」"
+        },
+        {
+          "id": "explanation",
+          "label": "用法说明",
+          "kind": "text",
+          "required": false,
+          "maxChars": 30,
+          "box": {
+            "x": 0.8,
+            "y": 3.2,
+            "w": 11.7,
+            "h": 0.8,
+            "fontSize": 20,
+            "color": "muted"
+          }
+        },
+        {
+          "id": "examples",
+          "label": "例句",
+          "kind": "list",
+          "required": true,
+          "maxItems": 4,
+          "maxItemChars": 24,
+          "box": {
+            "x": 0.8,
+            "y": 4.15,
+            "w": 11.7,
+            "h": 2.7,
+            "fontSize": 24,
+            "color": "text"
+          },
+          "minItems": 1
+        }
+      ]
+    },
+    {
+      "id": "summary",
+      "name": "小结",
+      "master": "content",
+      "purpose": "本课结论和方法的梳理，以及留给下节课的问题",
+      "slots": [
+        {
+          "id": "title",
+          "label": "页标题",
+          "kind": "text",
+          "required": true,
+          "maxChars": 18,
+          "hint": "写本页学生要发现或完成的事，不用「知识讲解」「课堂总结」这类空泛标题",
+          "box": {
+            "x": 0.6,
+            "y": 0.35,
+            "w": 12.1,
+            "h": 0.95,
+            "fontSize": 30,
+            "bold": true,
+            "color": "primary",
+            "valign": "middle"
+          }
+        },
+        {
+          "id": "points",
+          "label": "要点",
+          "kind": "list",
+          "required": true,
+          "maxItems": 5,
+          "maxItemChars": 30,
+          "box": {
+            "x": 0.8,
+            "y": 1.65,
+            "w": 11.7,
+            "h": 5.1,
+            "fontSize": 24,
+            "color": "text"
+          }
+        }
+      ]
+    }
+  ]
+}

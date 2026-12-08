@@ -164,6 +164,7 @@ describe('教学内容 teachingContent', () => {
     const method = await loadMethod('core-literacy', input.subject);
     const { system } = buildLessonPlanPrompts(input, materials, method);
     expect(system).toContain('`source` 写 `designed`');
+    expect(system).toContain('汉语写带声调的拼音');
     expect(system).toContain('"teachingContent"');
   });
 });
