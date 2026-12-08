@@ -41,3 +41,13 @@ materials:
 `td plan`、`td deck` 不会覆盖已有的 `lesson-plan.json`、`deck-plan.json`（可能有你手改的内容），需要重新生成时加 `--force`。`td docx`、`td pptx` 的产物是派生文件，直接覆盖。每轮模型原始输出保存在 `out/<课题>/attempts/<时间>/`。
 
 修改后重跑：改了 `lesson-plan.json` 后再运行 `td all`，只会重新生成页计划和 PPT；只改了 `deck-plan.json` 则只重新导出 PPT，不调用模型。两个都改过时 `td all` 会停下来，避免覆盖你的修改。每步用的模型、方法、提示词版本记录在 `out/<课题>/run.json`。
+
+教学方法（`lesson.yml` 的 `method`，或命令行 `-m`）：
+
+| id                             | 方法                     | 适合                       |
+| ------------------------------ | ------------------------ | -------------------------- |
+| `core-literacy`                | 核心素养教学设计         | 默认；真实情境、表现性任务 |
+| `understanding-by-design`      | 理解本位设计（UbD）      | 大概念、基本问题、逆向设计 |
+| `predict-observe-explain`      | 探究课（预测—观察—解释） | 理科现象探究、针对错误认识 |
+| `zone-of-proximal-development` | 习题课（最近发展区）     | 练习课、复习课             |
+| `feynman-learning`             | 费曼学习法               | 概念理解、让学生讲清楚     |

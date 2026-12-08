@@ -1,0 +1,138 @@
+{
+  "meta": {
+    "title": "自由落体：轻球重球谁先落地",
+    "stage": "初中",
+    "grade": "八年级",
+    "subject": "物理",
+    "durationMinutes": 40
+  },
+  "language": {
+    "instruction": "中文授课"
+  },
+  "learnerAnalysis": "学生已学过重力和速度。很多学生凭生活经验认为重的物体下落更快；本课用理想模型的计算数据和真实小实验让学生检验自己的预测。观察材料中的数据为按 g = 10 m/s² 计算的模型结果，不是实测数据。",
+  "objectives": [
+    {
+      "id": "O1",
+      "statement": "能写出对两球下落先后的预测并说明理由，再引用至少一条读数比较预测与观察",
+      "competency": "科学探究"
+    },
+    {
+      "id": "O2",
+      "statement": "能说明「忽略空气阻力时下落快慢与质量无关」这一解释的适用条件",
+      "competency": "科学思维"
+    }
+  ],
+  "keyPoints": [
+    {
+      "statement": "用观察读数检验预测",
+      "objectiveIds": ["O1"]
+    }
+  ],
+  "difficulties": [
+    {
+      "statement": "区分理想模型的结论与有空气阻力时的现象",
+      "objectiveIds": ["O2"]
+    }
+  ],
+  "phases": [
+    {
+      "id": "P1",
+      "name": "先写下你的预测",
+      "kind": "lead-in",
+      "durationMinutes": 6,
+      "teacherActivities": [
+        "展示条件：0.1 kg 与 1 kg 两球从 5 m 高处同时由静止释放，忽略空气阻力",
+        "请学生独立写下预测和理由，只追问理由，不判断对错"
+      ],
+      "studentActivities": ["在记录单上写下预测和理由，可以写不确定"],
+      "designIntent": "在看到任何结果之前留下学生自己的想法，供后面对照",
+      "assessments": [
+        {
+          "method": "看记录单上是否写了理由（不按是否猜中评价）",
+          "objectiveIds": ["O1"]
+        }
+      ],
+      "resources": ["记录单"]
+    },
+    {
+      "id": "P2",
+      "name": "观察并记下读数",
+      "kind": "exploration",
+      "durationMinutes": 10,
+      "teacherActivities": [
+        "播放双轨下落动画，说明数据为模型计算结果",
+        "提醒学生先记录看到的高度读数，不做解释"
+      ],
+      "studentActivities": ["记录 0.2 s、0.6 s、1.0 s 时两球的离地高度", "核对读数后重看一次"],
+      "designIntent": "观察与解释分开，为解释环节提供可核对的证据",
+      "assessments": [
+        {
+          "method": "检查记录单上的读数是否完整、单位是否正确",
+          "objectiveIds": ["O1"]
+        }
+      ],
+      "resources": ["双轨下落动画", "读数表"]
+    },
+    {
+      "id": "P3",
+      "name": "哪些证据支持或挑战你的解释",
+      "kind": "exploration",
+      "durationMinutes": 9,
+      "teacherActivities": ["请学生回看自己的预测，独立写出解释"],
+      "studentActivities": ["写出：哪条读数与预测一致或不同、为什么、现在保留或修改什么"],
+      "designIntent": "学生先用证据自己解释，老师后梳理",
+      "assessments": [
+        {
+          "method": "看解释是否引用了具体读数并对照了初始预测",
+          "objectiveIds": ["O1"]
+        }
+      ]
+    },
+    {
+      "id": "P4",
+      "name": "梳理：下落快慢和质量有关吗",
+      "kind": "instruction",
+      "durationMinutes": 7,
+      "teacherActivities": ["在学生解释之后，用重力与加速度的关系梳理模型结论及其条件"],
+      "studentActivities": ["对照梳理修改或细化自己的解释，标明哪些是看过讲解后改的"],
+      "designIntent": "在学生解释之后再给出科学解释，并强调适用条件",
+      "assessments": [
+        {
+          "method": "听学生说出模型结论成立的条件",
+          "objectiveIds": ["O2"]
+        }
+      ]
+    },
+    {
+      "id": "P5",
+      "name": "换成羽毛和铁球还成立吗",
+      "kind": "application",
+      "durationMinutes": 8,
+      "teacherActivities": ["给出新问题：在空气中同时释放羽毛和铁球"],
+      "studentActivities": ["判断原解释是否仍适用，并说明依据"],
+      "designIntent": "只改变空气阻力一个条件，检验解释的边界",
+      "assessments": [
+        {
+          "method": "看学生能否指出空气阻力使原结论不能直接沿用",
+          "objectiveIds": ["O2"]
+        }
+      ],
+      "resources": ["羽毛", "小铁球"]
+    }
+  ],
+  "boardDesign": "预测：___（理由：___）\n观察：同一时刻两球高度相同\n解释：忽略空气阻力时，下落快慢与质量无关\n适用条件：只受重力",
+  "homework": [
+    {
+      "tier": "基础",
+      "content": "整理本课的预测、观察和解释记录"
+    },
+    {
+      "tier": "提高",
+      "content": "查找真空管中羽毛与铁球下落的实验视频，写出它支持什么结论"
+    }
+  ],
+  "differentiation": {
+    "scaffolds": ["提供「我观察到……，这说明……，所以我……」句式"],
+    "extensions": ["思考：如果在月球上做这个实验会怎样？"]
+  }
+}

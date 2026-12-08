@@ -101,6 +101,21 @@ describe('checkConstraints', () => {
     expect(issues[1]?.message).toContain('小结（summary）、检测（assessment）');
   });
 
+  it('必须包含的环节类型', () => {
+    expect(checkConstraints(plan(), { requiredPhaseKinds: ['exploration', 'summary'] })).toEqual(
+      [],
+    );
+    expect(
+      checkConstraints(plan(), { requiredPhaseKinds: ['practice', 'exploration', 'assessment'] }),
+    ).toEqual([
+      { path: 'phases[].kind', message: '没有练习（practice）类型的环节，至少需要一个' },
+      { path: 'phases[].kind', message: '没有检测（assessment）类型的环节，至少需要一个' },
+    ]);
+    expect(renderConstraints({ requiredPhaseKinds: ['practice', 'assessment'] })).toBe(
+      '- 以下类型的环节每种至少一个：练习（practice）、检测（assessment）。',
+    );
+  });
+
   it('必填分组', () => {
     const p = plan((raw) => {
       delete raw.authenticContext;

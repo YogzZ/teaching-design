@@ -1,0 +1,134 @@
+{
+  "meta": {
+    "title": "解一元一次方程习题课",
+    "stage": "初中",
+    "grade": "七年级",
+    "subject": "数学",
+    "durationMinutes": 45
+  },
+  "language": {
+    "instruction": "中文授课"
+  },
+  "learnerAnalysis": "学生已学过等式的性质和 ax + b = c 型方程的解法。常见困难是移项时只改一边、或先除后减导致计算错误。本课只练正整数系数的 ax + b = c。",
+  "objectives": [
+    {
+      "id": "O1",
+      "statement": "能独立解正整数系数的 ax + b = c 型方程，并写出每一步依据的等式性质",
+      "competency": "运算能力"
+    }
+  ],
+  "keyPoints": [
+    {
+      "statement": "用等式性质对方程两边做同样的运算",
+      "objectiveIds": ["O1"]
+    }
+  ],
+  "difficulties": [
+    {
+      "statement": "移项时两边同时运算，而不是只改一边",
+      "objectiveIds": ["O1"]
+    }
+  ],
+  "phases": [
+    {
+      "id": "P1",
+      "name": "先独立试一题",
+      "kind": "assessment",
+      "durationMinutes": 6,
+      "teacherActivities": [
+        "说明规则：先独立完成，再按需要求助",
+        "出示诊断题 3x + 5 = 20，不给提示"
+      ],
+      "studentActivities": ["独立解题，写出关键一步的理由"],
+      "designIntent": "用独立作答找到本次需要处理的困难；诊断用途",
+      "assessments": [
+        {
+          "method": "看作答与理由：是否两边同减 5、同除以 3",
+          "objectiveIds": ["O1"]
+        }
+      ]
+    },
+    {
+      "id": "P2",
+      "name": "错在哪里，怎样改",
+      "kind": "instruction",
+      "durationMinutes": 9,
+      "teacherActivities": [
+        "展示两份示例作答（标明是示例）：只改一边与两边同做运算",
+        "追问为什么只改一边不成立"
+      ],
+      "studentActivities": ["对照自己的作答，找出并改正关键错误"],
+      "designIntent": "针对诊断中最常见的错误讲清依据；讲评用途",
+      "assessments": [
+        {
+          "method": "请学生说明自己的作答错在哪一步、依据什么改正",
+          "objectiveIds": ["O1"]
+        }
+      ]
+    },
+    {
+      "id": "P3",
+      "name": "按需要选择练习路线",
+      "kind": "practice",
+      "durationMinutes": 13,
+      "teacherActivities": [
+        "路线一：已会的学生做变化题 6x + 7 = 31",
+        "路线二：有困难的学生用步骤卡做 4x + 3 = 19"
+      ],
+      "studentActivities": ["按自己的情况选择路线，自己完成关键步骤"],
+      "designIntent": "受助练习用途；帮助后仍由学生完成关键动作",
+      "assessments": [
+        {
+          "method": "区分记录：是否用了步骤卡、是否自己写出依据",
+          "objectiveIds": ["O1"]
+        }
+      ],
+      "resources": ["步骤卡"]
+    },
+    {
+      "id": "P4",
+      "name": "这次自己来",
+      "kind": "assessment",
+      "durationMinutes": 12,
+      "teacherActivities": ["收起步骤卡，出示复核题 5x + 4 = 34", "复核结束前不讲解该题"],
+      "studentActivities": ["不看提示独立解题并写出检验过程"],
+      "designIntent": "独立复核用途；难度与诊断题相近，只改数值",
+      "assessments": [
+        {
+          "method": "看复核题是否独立完成并附检验",
+          "objectiveIds": ["O1"]
+        }
+      ]
+    },
+    {
+      "id": "P5",
+      "name": "记下这次的表现和下一步",
+      "kind": "summary",
+      "durationMinutes": 5,
+      "teacherActivities": ["请学生对照初答和复核，写下自己独立做了什么、借了什么帮助"],
+      "studentActivities": ["填写「初答—帮助—新题表现—下一步」记录"],
+      "designIntent": "据实际表现安排后续练习，不宣布完全掌握",
+      "assessments": [
+        {
+          "method": "查看记录是否与实际作答一致",
+          "objectiveIds": ["O1"]
+        }
+      ]
+    }
+  ],
+  "boardDesign": "ax + b = c\n两边同减 b → ax = c − b\n两边同除以 a → x = (c − b) ÷ a\n检验：代回原方程",
+  "homework": [
+    {
+      "tier": "基础",
+      "content": "完成 3 道正整数系数方程，每步写依据"
+    },
+    {
+      "tier": "提高",
+      "content": "自己编一道 ax + b = c 的应用题并解答"
+    }
+  ],
+  "differentiation": {
+    "scaffolds": ["步骤卡：① 两边同减 b ② 两边同除以 a ③ 代回检验"],
+    "extensions": ["尝试解 2x + 3 = x + 8，说明与本课方程的不同"]
+  }
+}

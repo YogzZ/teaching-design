@@ -1,0 +1,9 @@
+{
+  "phaseDurationSum": { "toleranceMinutes": 0 },
+  "everyObjectiveAssessed": true,
+  "phaseCount": { "min": 4, "max": 8 },
+  "firstPhaseKinds": ["lead-in"],
+  "requiredPhaseKinds": ["exploration", "application"],
+  "requiredSections": ["differentiation"],
+  "forbiddenObjectiveWords": ["了解", "掌握", "培养"]
+}

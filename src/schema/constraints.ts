@@ -31,6 +31,8 @@ export const ConstraintsSchema = z.strictObject({
   firstPhaseKinds: z.array(z.enum(phaseKinds)).min(1).optional(),
   /** 末个环节允许的类型。 */
   lastPhaseKinds: z.array(z.enum(phaseKinds)).min(1).optional(),
+  /** 这些类型的环节每种至少出现一次。 */
+  requiredPhaseKinds: z.array(z.enum(phaseKinds)).min(1).optional(),
   /** 必须填写的可选分组。 */
   requiredSections: z.array(z.enum(sections)).min(1).optional(),
   /** 目标表述里不允许出现的词。 */

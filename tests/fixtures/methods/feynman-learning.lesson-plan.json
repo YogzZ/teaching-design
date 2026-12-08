@@ -1,0 +1,159 @@
+{
+  "meta": {
+    "title": "光合作用",
+    "stage": "初中",
+    "grade": "七年级",
+    "subject": "生物",
+    "durationMinutes": 45
+  },
+  "language": {
+    "instruction": "中文授课"
+  },
+  "learnerAnalysis": "本课只解释「植物如何利用光能把二氧化碳和水变成有机物并放出氧气」，不涉及光反应、暗反应的细节。学生课前已读过教材，但多数只能背出公式，讲不清能量和物质从哪里来。",
+  "objectives": [
+    {
+      "id": "O1",
+      "statement": "能用自己的话向没学过的人讲清光合作用的原料、条件和产物，并说出能量来源",
+      "competency": "生命观念"
+    },
+    {
+      "id": "O2",
+      "statement": "能在新情境中运用光合作用的因果关系作出解释，并指出自己类比的失效点",
+      "competency": "科学思维"
+    }
+  ],
+  "keyPoints": [
+    {
+      "statement": "光合作用中物质和能量的来源与去向",
+      "objectiveIds": ["O1"]
+    }
+  ],
+  "difficulties": [
+    {
+      "statement": "说明植物增重的物质主要来自二氧化碳而不是土壤",
+      "objectiveIds": ["O1", "O2"]
+    }
+  ],
+  "phases": [
+    {
+      "id": "P1",
+      "name": "先把它讲给没学过的人听",
+      "kind": "lead-in",
+      "durationMinutes": 7,
+      "teacherActivities": [
+        "说明听众是一位没学过生物的小学生，不给定义",
+        "请学生不查资料，写下第一版解释"
+      ],
+      "studentActivities": ["写下第一版解释并保留"],
+      "designIntent": "在任何标准内容之前收集学生自己的解释",
+      "assessments": [
+        {
+          "method": "看第一版解释中有哪些要素、哪里跳步",
+          "objectiveIds": ["O1"]
+        }
+      ]
+    },
+    {
+      "id": "P2",
+      "name": "你讲到哪一步卡住了？",
+      "kind": "exploration",
+      "durationMinutes": 8,
+      "teacherActivities": [
+        "给出要素检查表：原料、条件、产物、能量来源",
+        "追问：植物长大的「材料」从哪里来？"
+      ],
+      "studentActivities": ["对照检查表，自己标出卡住的 1–2 处"],
+      "designIntent": "只聚焦最小的卡点，不一次讲完整套知识",
+      "assessments": [
+        {
+          "method": "看学生能否指出自己解释中缺失的要素",
+          "objectiveIds": ["O1"]
+        }
+      ]
+    },
+    {
+      "id": "P3",
+      "name": "换掉这几个词，再讲一遍",
+      "kind": "practice",
+      "durationMinutes": 10,
+      "teacherActivities": [
+        "从学生第二版解释中挑出「叶绿体」「有机物」等用过的术语",
+        "要求不用这些词再讲一遍"
+      ],
+      "studentActivities": ["写出第二版解释，再写去掉术语的版本"],
+      "designIntent": "检验是否真正理解而不是背术语",
+      "assessments": [
+        {
+          "method": "比较两版解释：因果链是否补全，去掉术语后是否仍讲得通",
+          "objectiveIds": ["O1"]
+        }
+      ]
+    },
+    {
+      "id": "P4",
+      "name": "这个类比会在哪里失效？",
+      "kind": "exploration",
+      "durationMinutes": 8,
+      "teacherActivities": ["请学生提出一个类比（如「叶子是工厂」）", "追问：哪里像、哪里不像"],
+      "studentActivities": ["写出类比，并至少找出一个失效点"],
+      "designIntent": "通过类比的边界加深对机制的理解",
+      "assessments": [
+        {
+          "method": "看是否找出至少一个合理的失效点",
+          "objectiveIds": ["O2"]
+        }
+      ]
+    },
+    {
+      "id": "P5",
+      "name": "到一个新情境里试试",
+      "kind": "application",
+      "durationMinutes": 7,
+      "teacherActivities": ["给出新情境：密闭玻璃罩内的植物和蜡烛"],
+      "studentActivities": ["不用「光合作用」这个词，解释蜡烛为什么燃烧得更久"],
+      "designIntent": "迁移到前面没用过的情境，检验是否掌握因果结构",
+      "assessments": [
+        {
+          "method": "看解释是否用到原料、产物与光照条件",
+          "objectiveIds": ["O2"]
+        }
+      ],
+      "resources": ["玻璃罩实验示意图"]
+    },
+    {
+      "id": "P6",
+      "name": "整理我的学习记录",
+      "kind": "summary",
+      "durationMinutes": 5,
+      "teacherActivities": ["请学生对照两版解释整理学习记录"],
+      "studentActivities": [
+        "写下：现在能解释什么、一开始怎样理解、卡在哪里、新版解释、类比失效点、还不能解释什么"
+      ],
+      "designIntent": "留下下一轮学习的起点",
+      "assessments": [
+        {
+          "method": "看记录是否同时写出已理解的内容和仍有的缺口",
+          "objectiveIds": ["O1", "O2"]
+        }
+      ]
+    }
+  ],
+  "boardDesign": "初版卡点：植物的「材料」从哪里来？\n补全：二氧化碳 + 水 —(光能)→ 有机物 + 氧气\n新版解释：___",
+  "homework": [
+    {
+      "tier": "基础",
+      "content": "把新版解释讲给家人听，记下他们的问题"
+    },
+    {
+      "tier": "提高",
+      "content": "解释：为什么温室在夜晚要通风？"
+    }
+  ],
+  "differentiation": {
+    "scaffolds": ["要素检查表", "句式：植物用……，在……条件下，把……变成……"],
+    "extensions": ["思考：海里的藻类和陆地植物的光合作用有什么不同？"]
+  },
+  "authenticContext": {
+    "description": "学生要把光合作用讲给一位没学过生物的小学生听，并回答他追问的「植物长大的材料从哪里来」。"
+  }
+}

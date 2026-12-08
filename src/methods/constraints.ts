@@ -41,6 +41,9 @@ export function renderConstraints(c: Constraints): string {
   }
   if (c.firstPhaseKinds) lines.push(`- 第一个环节的类型必须是：${kindList(c.firstPhaseKinds)}。`);
   if (c.lastPhaseKinds) lines.push(`- 最后一个环节的类型必须是：${kindList(c.lastPhaseKinds)}。`);
+  if (c.requiredPhaseKinds) {
+    lines.push(`- 以下类型的环节每种至少一个：${kindList(c.requiredPhaseKinds)}。`);
+  }
   if (c.requiredSections) {
     const names = c.requiredSections.map((s) => `${OPTIONAL_SECTIONS[s]}（${s}）`).join('、');
     lines.push(`- 必须填写：${names}。`);
@@ -108,6 +111,15 @@ export function checkConstraints(plan: LessonPlan, c: Constraints): Issue[] {
   };
   checkKind(0, c.firstPhaseKinds, '第一个');
   checkKind(phases.length - 1, c.lastPhaseKinds, '最后一个');
+
+  for (const kind of c.requiredPhaseKinds ?? []) {
+    if (!phases.some((p) => p.kind === kind)) {
+      issues.push({
+        path: 'phases[].kind',
+        message: `没有${PHASE_KINDS[kind]}（${kind}）类型的环节，至少需要一个`,
+      });
+    }
+  }
 
   for (const section of c.requiredSections ?? []) {
     if (plan[section] === undefined) {

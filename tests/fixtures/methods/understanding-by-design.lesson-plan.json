@@ -1,0 +1,168 @@
+{
+  "meta": {
+    "title": "浮力",
+    "stage": "初中",
+    "grade": "八年级",
+    "subject": "物理",
+    "durationMinutes": 45,
+    "textbook": "人教版八年级下册 第十章第1节"
+  },
+  "language": {
+    "instruction": "中文授课"
+  },
+  "learnerAnalysis": "学生已学过力的概念、二力平衡和液体压强，生活中见过船浮在水面、气球升空，但多数认为「只有浮在水面的物体才受浮力」，对浮力产生的原因缺少从压强角度的解释。",
+  "objectives": [
+    {
+      "id": "O1",
+      "statement": "能举出生活中受浮力的实例，并用「称重法」测出物体在水中受到的浮力",
+      "competency": "科学探究"
+    },
+    {
+      "id": "O2",
+      "statement": "能用液体压强知识解释浮力产生的原因，说出浮力的方向",
+      "competency": "物理观念"
+    },
+    {
+      "id": "O3",
+      "statement": "能设计对比实验，说出浮力大小与排开液体体积、液体密度有关，与浸没深度无关",
+      "competency": "科学思维"
+    }
+  ],
+  "keyPoints": [
+    {
+      "statement": "用称重法测浮力；浮力大小的影响因素",
+      "objectiveIds": ["O1", "O3"]
+    }
+  ],
+  "difficulties": [
+    {
+      "statement": "从上下表面压力差解释浮力产生的原因",
+      "objectiveIds": ["O2"]
+    }
+  ],
+  "phases": [
+    {
+      "id": "P1",
+      "name": "情境导入：沉下去的物体受浮力吗",
+      "kind": "lead-in",
+      "durationMinutes": 5,
+      "teacherActivities": ["展示万吨货轮与沉入水底的石块图片，提问：石块受浮力吗？"],
+      "studentActivities": ["举例并对问题作出预测，说明理由"],
+      "designIntent": "暴露「只有浮着的物体受浮力」的前概念，引出探究问题",
+      "assessments": [],
+      "resources": ["货轮、石块图片"]
+    },
+    {
+      "id": "P2",
+      "name": "称重法测浮力",
+      "kind": "exploration",
+      "durationMinutes": 10,
+      "teacherActivities": [
+        "演示用弹簧测力计挂铝块，读空气中示数",
+        "引导学生将铝块浸入水中，观察示数变化"
+      ],
+      "studentActivities": ["分组测量铝块在空气中和水中的示数，计算 F浮 = G − F示"],
+      "designIntent": "用测力计示数变小的证据推翻前概念，建立测量浮力的方法",
+      "assessments": [
+        {
+          "method": "检查各组实验记录表：两次示数和浮力计算是否正确",
+          "objectiveIds": ["O1"]
+        }
+      ],
+      "resources": ["弹簧测力计", "铝块", "烧杯", "水"]
+    },
+    {
+      "id": "P3",
+      "name": "浮力产生的原因",
+      "kind": "instruction",
+      "durationMinutes": 10,
+      "teacherActivities": ["用浸没在水中的立方体模型，引导分析各表面所受液体压力"],
+      "studentActivities": [
+        "比较上下表面深度和压强，推出 F浮 = F向上 − F向下，说出浮力方向竖直向上"
+      ],
+      "designIntent": "把新知识建立在液体压强之上，突破难点",
+      "assessments": [
+        {
+          "method": "请学生在黑板上画出立方体受力示意图并解释",
+          "objectiveIds": ["O2"]
+        }
+      ],
+      "resources": ["立方体受力示意图课件"]
+    },
+    {
+      "id": "P4",
+      "name": "探究浮力大小的影响因素",
+      "kind": "exploration",
+      "durationMinutes": 13,
+      "teacherActivities": [
+        "组织学生提出猜想，指导用控制变量法设计实验",
+        "巡视并追问：怎样只改变一个因素？"
+      ],
+      "studentActivities": ["分组改变浸入体积、液体种类、浸没深度，记录测力计示数", "汇报结论"],
+      "designIntent": "通过控制变量的对比实验得出结论，发展科学思维",
+      "assessments": [
+        {
+          "method": "听小组汇报：是否说清控制了哪些变量、改变了哪个变量、结论依据什么数据",
+          "objectiveIds": ["O3"]
+        }
+      ],
+      "resources": ["弹簧测力计", "铝块", "清水", "盐水"]
+    },
+    {
+      "id": "P5",
+      "name": "回到基本问题：石块受浮力吗",
+      "kind": "summary",
+      "durationMinutes": 4,
+      "teacherActivities": ["引导学生回到导入问题，梳理本课结论", "发放 3 道检测题"],
+      "studentActivities": ["回答导入问题并完成检测题"],
+      "designIntent": "首尾呼应，检测三项目标的达成情况",
+      "assessments": [
+        {
+          "method": "检测题正确率：第 1 题对应 O1，第 2 题对应 O2，第 3 题对应 O3",
+          "objectiveIds": ["O1", "O2", "O3"]
+        }
+      ]
+    },
+    {
+      "id": "P6",
+      "name": "设计让土豆浮起来的方案",
+      "kind": "application",
+      "durationMinutes": 3,
+      "teacherActivities": ["给出新情境：土豆在清水中下沉，只能用厨房里的材料让它浮起来"],
+      "studentActivities": ["小组提出方案，并用本课的影响因素说明理由"],
+      "designIntent": "换一个情境检验学生能否运用浮力影响因素，回应基本问题",
+      "assessments": [
+        {
+          "method": "看方案理由是否用到液体密度或排开液体体积",
+          "objectiveIds": ["O3"]
+        }
+      ],
+      "resources": ["土豆", "食盐", "清水"]
+    }
+  ],
+  "boardDesign": "浮力\n一、浸在液体中的物体受到向上的力——浮力\n二、称重法：F浮 = G − F示\n三、产生原因：F浮 = F向上 − F向下，方向竖直向上\n四、影响因素：排开液体的体积、液体的密度（与浸没深度无关）",
+  "homework": [
+    {
+      "tier": "基础",
+      "content": "课本练习第 1、2 题"
+    },
+    {
+      "tier": "提高",
+      "content": "用家里的土豆和盐设计一个让土豆浮起来的实验，写出步骤和原理"
+    }
+  ],
+  "differentiation": {
+    "scaffolds": ["为实验困难的小组提供填空式记录表"],
+    "extensions": ["思考：如果物体底部紧贴容器底，还受浮力吗？"]
+  },
+  "authenticContext": {
+    "description": "从「万吨货轮能浮起、石块却沉底」这一生活现象出发，最后用所学解释它"
+  },
+  "performanceTask": {
+    "description": "分组设计并完成对比实验，用数据说明浮力大小与哪些因素有关",
+    "objectiveIds": ["O3"],
+    "criteria": ["说明控制的变量", "数据记录完整", "结论有数据支持"]
+  },
+  "bigIdeas": ["浮力来自液体对物体上下表面的压力差，因此浸在液体中的物体无论浮沉都受浮力"],
+  "essentialQuestions": ["为什么有的东西浮、有的东西沉？"]
+}

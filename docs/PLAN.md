@@ -17,7 +17,7 @@
 | M5 版式、页计划与 PPT 导出   | `td deck`、`td pptx`        | 进行中（待真实模型与 PowerPoint/WPS 验收） |
 | M6 一键流程与修改重跑        | `td all`                    | 已完成                                     |
 | M7 ChatGPT 订阅接入          | `td login chatgpt`          | 未开始                                     |
-| M8 更多教学方法              | `--method <id>`             | 未开始                                     |
+| M8 更多教学方法              | `--method <id>`             | 部分完成（4 个方法，待真实模型验收）       |
 
 ## M0 工程骨架
 
@@ -155,6 +155,10 @@
 ## M8 更多教学方法
 
 按需移植：`understanding-by-design`、`predict-observe-explain`、`zone-of-proximal-development`、`feynman-learning`、`long-form-sitting`（多课时）、`curriculum-planner`（单元教案，需要扩展 schema，单独规划）。每个方法附带规则和至少一个样例测试。
+
+**已移植（2026-12-08）**：`understanding-by-design`（UbD）、`predict-observe-explain`（POE）、`zone-of-proximal-development`（习题课）、`feynman-learning`（费曼学习法）。方法正文译为中文，去掉 OpenMAIC 的页面类型、角色与工具，改为要求填写教案字段。规则新增一类 `requiredPhaseKinds`（指定类型的环节每种至少一个），用于 POE 必须有探究和迁移、习题课必须有检测和练习、UbD 与费曼必须有迁移。每个方法有一份样例教案（`tests/fixtures/methods/`）和一次假 provider 端到端测试。尚未用真实模型生成过。
+
+未移植：`long-form-sitting`（多课时）、`curriculum-planner`（单元教案，需扩展 schema）。
 
 ## 质量评估（与 M3 同步开始，持续使用）
 
