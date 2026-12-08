@@ -1,0 +1,52 @@
+import { describe, expect, it } from 'vitest';
+import { parseJsonResponse } from '../src/llm/json-repair.ts';
+
+describe('parseJsonResponse', () => {
+  it('合法 JSON 原样解析', () => {
+    expect(parseJsonResponse('{"a":1}')).toEqual({ a: 1 });
+  });
+
+  it('去掉推理前缀', () => {
+    expect(parseJsonResponse('<think>先想想 {x}</think>\n{"a":1}')).toEqual({ a: 1 });
+  });
+
+  it('取代码块里的 JSON', () => {
+    expect(parseJsonResponse('好的，结果如下：\n```json\n{"a":[1,2]}\n```\n以上')).toEqual({
+      a: [1, 2],
+    });
+  });
+
+  it('取正文中第一个完整对象', () => {
+    expect(parseJsonResponse('输出：{"a":"含 } 的字符串"} 完毕')).toEqual({ a: '含 } 的字符串' });
+  });
+
+  it('修复截断的对象', () => {
+    expect(parseJsonResponse('{"a":{"b":1}')).toEqual({ a: { b: 1 } });
+  });
+
+  it('修复中文里未转义的引号', () => {
+    expect(parseJsonResponse('{"a":"他说"你好"然后走了"}')).toEqual({ a: '他说"你好"然后走了' });
+  });
+
+  it('修复 LaTeX 反斜杠', () => {
+    expect(parseJsonResponse('{"f":"\\sqrt{2} \\cdot 3"}')).toEqual({ f: '\\sqrt{2} \\cdot 3' });
+  });
+
+  it('已知限制：\\frac、\\times 等恰好是合法转义，会被解析成换页符、制表符', () => {
+    // JSON 里 \f、\t 是合法转义，解析不会失败，也就无从修复；只能靠提示词要求双反斜杠。
+    expect(parseJsonResponse('{"f":"\\frac{1}{2}"}')).toEqual({ f: '\frac{1}{2}' });
+  });
+
+  it('前面有说明文字且被截断', () => {
+    expect(parseJsonResponse('结果如下：{"a":{"b":[1,2]}')).toEqual({ a: { b: [1, 2] } });
+  });
+
+  it('纯文字、单个字符串或数字不算 JSON 输出', () => {
+    expect(parseJsonResponse('"只是字符串"')).toBeUndefined();
+    expect(parseJsonResponse('42')).toBeUndefined();
+  });
+
+  it('无法解析时返回 undefined', () => {
+    expect(parseJsonResponse('完全不是 JSON')).toBeUndefined();
+  });
+});
