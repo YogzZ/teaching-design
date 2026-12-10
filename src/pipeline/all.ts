@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join, relative, resolve } from 'node:path';
+import { ImageConfigError, type ImageProvider } from '../image/index.ts';
 import {
   formatIssues,
   GenerationFailedError,
@@ -12,11 +13,17 @@ import { LlmConfigError, type LlmProvider } from '../llm/types.ts';
 import type { UsageTotal } from '../llm/usage.ts';
 import { DEFAULT_METHOD_ID, loadMethod, MethodError, type Method } from '../methods/load.ts';
 import { LESSON_PLAN_DOCX_FILE, renderLessonPlanDocx } from '../render/docx/lesson-plan.ts';
+import { auditPptxBuffer } from '../render/pptx/audit.ts';
 import { DECK_PPTX_FILE, renderDeckPptx } from '../render/pptx/deck.ts';
 import { DEFAULT_TEMPLATE_ID, loadTemplate, TemplateError } from '../render/pptx/template.ts';
-import { parseDeckPlan, templateIdOf, type DeckPlan } from '../schema/deck-plan.ts';
+import { parseDeckPlan, templateIdOf, warnSlides, type DeckPlan } from '../schema/deck-plan.ts';
 import type { Template } from '../schema/layout.ts';
 import { parseLessonPlan, type LessonPlan } from '../schema/lesson-plan.ts';
+import {
+  copyMaterialImagesToOutDir,
+  formatImageSummary,
+  materializeDeckImages,
+} from './deck-images.ts';
 import { checkDeckPlan, DECK_PLAN_FILE, generateDeckPlan } from './deck-plan.ts';
 import { InputError, loadLessonInput, type LoadedLessonInput } from './lesson-input.ts';
 import {
@@ -29,12 +36,20 @@ import { readRunRecord, sha256 } from './run-record.ts';
 
 export { DECK_PPTX_FILE, LESSON_PLAN_DOCX_FILE };
 
+export type PipelineErrorCode = 'lesson-conflict' | 'deck-conflict' | 'missing-deck-record';
+
 /** 中止整个流程、尚未调用模型或非模型导致的错误。 */
 export class PipelineStopError extends Error {
   override name = 'PipelineStopError';
+  readonly code?: PipelineErrorCode;
+
+  constructor(message: string, code?: PipelineErrorCode) {
+    super(message);
+    if (code !== undefined) this.code = code;
+  }
 }
 
-type Decision =
+export type Decision =
   | { action: 'generate'; reason: string }
   | { action: 'reuse'; reason: string; warn?: boolean }
   | { action: 'conflict'; reason: string };
@@ -47,7 +62,7 @@ type Decision =
  * - 输入或方法变了、教案未手改 → 重新生成；
  * - 输入或方法变了、教案也被手改过 → 冲突，停下来让老师决定。
  */
-async function decideLesson(
+export async function decideLesson(
   outDir: string,
   planPath: string,
   existingSha: string | undefined,
@@ -93,7 +108,7 @@ async function decideLesson(
  * - 教案和页计划都被改过 → 冲突，停下来让老师决定；
  * - 没有运行记录（手写或旧版本生成）→ 无法判断，沿用并提示。
  */
-async function decideDeck(
+export async function decideDeck(
   outDir: string,
   deckPath: string,
   lessonPlanSha: string | undefined,
@@ -164,8 +179,12 @@ export interface RunAllPipelineOptions {
   template?: string;
   maxAttempts?: number;
   force?: boolean;
+  /** 仅渲染虚线占位框，不嵌入或生成任何图片。 */
+  noImages?: boolean;
   /** 仅在需要调用模型时调用，避免不需生成时要求模型配置。 */
   getProvider: () => LlmProvider;
+  /** 可选生图 provider；未提供或返回 undefined 时，AI 生图槽位平滑降级为占位框。 */
+  getImageProvider?: () => ImageProvider | undefined;
   usageLogPath?: string;
   onLog?: (message: string) => void;
   onEvent?: (step: '教案' | '页计划', event: GenerateEvent) => void;
@@ -184,6 +203,7 @@ export type RunAllPipelineResult =
       ok: false;
       exitKind: 'usage' | 'failed';
       error: string;
+      errorCode?: PipelineErrorCode;
       steps: string[];
       usages: [string, UsageTotal][];
     };
@@ -203,6 +223,7 @@ export async function runLessonPipeline(
 
   // ── 前置检查：不调用模型 ──
   let provider: LlmProvider | undefined;
+  let imageProvider: ImageProvider | undefined;
   let outDir: string;
   let lesson: LoadedLessonInput;
   let method: Method;
@@ -237,7 +258,9 @@ export async function runLessonPipeline(
         currentInputSha,
         method.id,
       );
-      if (lessonDecision.action === 'conflict') throw new PipelineStopError(lessonDecision.reason);
+      if (lessonDecision.action === 'conflict') {
+        throw new PipelineStopError(lessonDecision.reason, 'lesson-conflict');
+      }
 
       if (lessonDecision.action === 'generate') {
         const d = await decideDeck(outDir, deckPath, undefined);
@@ -251,14 +274,25 @@ export async function runLessonPipeline(
             : d.action === 'reuse'
               ? { action: 'generate', reason: '教案将重新生成' }
               : d;
+        if (deckDecision.action === 'conflict') {
+          throw new PipelineStopError(
+            deckDecision.reason,
+            d.action === 'reuse' && d.warn ? 'missing-deck-record' : 'deck-conflict',
+          );
+        }
       } else {
         deckDecision = await decideDeck(outDir, deckPath, existingLesson?.sha);
+        if (deckDecision.action === 'conflict') {
+          throw new PipelineStopError(deckDecision.reason, 'deck-conflict');
+        }
       }
-      if (deckDecision.action === 'conflict') throw new PipelineStopError(deckDecision.reason);
     }
 
     if (lessonDecision.action === 'generate' || deckDecision.action === 'generate') {
       provider = options.getProvider();
+    }
+    if (!options.noImages && options.getImageProvider) {
+      imageProvider = options.getImageProvider();
     }
   } catch (error) {
     if (
@@ -266,9 +300,17 @@ export async function runLessonPipeline(
       error instanceof InputError ||
       error instanceof MethodError ||
       error instanceof TemplateError ||
-      error instanceof LlmConfigError
+      error instanceof LlmConfigError ||
+      error instanceof ImageConfigError
     ) {
-      return { ok: false, exitKind: 'usage', error: error.message, steps: [], usages: [] };
+      return {
+        ok: false,
+        exitKind: 'usage',
+        error: error.message,
+        ...(error instanceof PipelineStopError && error.code ? { errorCode: error.code } : {}),
+        steps: [],
+        usages: [],
+      };
     }
     throw error;
   }
@@ -335,11 +377,13 @@ export async function runLessonPipeline(
     let deckTemplate: Template;
     if (deckDecision.action === 'generate' && provider) {
       if (!force && existsSync(deckPath)) onLog?.(`页计划：${deckDecision.reason}，重新生成\n`);
+      const availableImages = await copyMaterialImagesToOutDir(outDir, lesson.materialImages);
       const result = await generateDeckPlan({
         plan,
         template,
         provider,
         outPath: deckPath,
+        ...(availableImages.length > 0 ? { availableImages } : {}),
         lessonPlanSha256: planSha,
         ...attemptsOpt,
         ...usageLogOpt,
@@ -372,17 +416,44 @@ export async function runLessonPipeline(
       steps.push(`页计划：沿用 ${show(deckPath)}（${String(deck.slides.length)} 页）`);
     }
 
-    // ③ PPT
+    // ③ PPT（先物化图片再渲染）
     const issues = checkDeckPlan(deck, deckTemplate);
     if (issues.length > 0) {
       throw new PipelineStopError(
         `页计划不符合规则（${String(issues.length)} 处），请修改 ${show(deckPath)} 后运行 td pptx：\n${formatIssues(issues)}`,
       );
     }
+    let renderedImages: Awaited<ReturnType<typeof materializeDeckImages>>['images'] | undefined;
+    if (!options.noImages) {
+      const imageResult = await materializeDeckImages({
+        deck,
+        template: deckTemplate,
+        deckDir: outDir,
+        mode: 'full',
+        ...(imageProvider ? { imageProvider } : {}),
+        force,
+        ...(options.usageLogPath ? { usageLogPath: options.usageLogPath } : {}),
+        ...(onLog ? { onLog } : {}),
+      });
+      renderedImages = imageResult.images;
+      const summary = formatImageSummary(imageResult.counts);
+      if (summary) steps.push(summary);
+    }
     const pptxPath = join(outDir, DECK_PPTX_FILE);
     try {
       await mkdir(outDir, { recursive: true });
-      await writeFile(pptxPath, await renderDeckPptx(deck, deckTemplate));
+      const pptxBuffer = await renderDeckPptx(
+        deck,
+        deckTemplate,
+        renderedImages ? { images: renderedImages } : {},
+      );
+      await writeFile(pptxPath, pptxBuffer);
+      for (const warning of warnSlides(deck.slides)) {
+        onLog?.(`⚠ 页计划提示（${warning.path}）：${warning.message}\n`);
+      }
+      for (const issue of auditPptxBuffer(pptxBuffer)) {
+        onLog?.(`⚠ PPTX 质检提示（${issue.part}）：${issue.message}\n`);
+      }
     } catch (error) {
       throw new PipelineStopError(`导出 PPT 失败：${(error as Error).message}`);
     }
@@ -396,6 +467,13 @@ export async function runLessonPipeline(
       error instanceof TemplateError
         ? error.message
         : `调用模型失败：${(error as Error).message}`;
-    return { ok: false, exitKind: 'failed', error: message, steps, usages };
+    return {
+      ok: false,
+      exitKind: 'failed',
+      error: message,
+      ...(error instanceof PipelineStopError && error.code ? { errorCode: error.code } : {}),
+      steps,
+      usages,
+    };
   }
 }

@@ -1,5 +1,11 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
+import {
+  createImageProvider,
+  loadImageConfig,
+  type ImageProvider,
+  type LoadImageConfigOptions,
+} from '../image/index.ts';
 import { createProvider, loadLlmConfig, type LlmProvider } from '../llm/index.ts';
 import { formatGenerateEvent, type GenerateEvent } from '../llm/structured.ts';
 import { formatUsage, type UsageTotal } from '../llm/usage.ts';
@@ -10,6 +16,8 @@ import type { Io } from './io.ts';
 export interface LlmDeps {
   /** 测试时注入假 provider；不给时按环境变量创建。 */
   provider?: LlmProvider;
+  /** 测试时注入假生图 provider；传 null 表示禁用，不给时按环境变量创建。 */
+  imageProvider?: ImageProvider | null;
   env?: Record<string, string | undefined>;
   cwd?: string;
 }
@@ -23,6 +31,18 @@ function envWithDotEnv(cwd: string): Record<string, string | undefined> {
 
 export function resolveProvider(deps: LlmDeps, cwd: string): LlmProvider {
   return deps.provider ?? createProvider(loadLlmConfig(deps.env ?? envWithDotEnv(cwd)));
+}
+
+/** 按环境变量创建生图 provider；未配置生图环境变量时返回 undefined。 */
+export function resolveImageProvider(
+  deps: LlmDeps,
+  cwd: string,
+  options: LoadImageConfigOptions = {},
+): ImageProvider | undefined {
+  if (deps.imageProvider === null) return undefined;
+  if (deps.imageProvider !== undefined) return deps.imageProvider;
+  const config = loadImageConfig(deps.env ?? envWithDotEnv(cwd), options);
+  return config ? createImageProvider(config) : undefined;
 }
 
 /** 用同一份配置、换一个模型名创建 provider（如评审用另一个模型）。 */

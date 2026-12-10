@@ -1,6 +1,11 @@
 import { z } from 'zod';
 import { findBrokenLatexControlChars } from '../render/math/latex-to-omml.ts';
 import { safeParseZh, withoutNulls, type ParseResult } from './issues.ts';
+import {
+  findCapitalizedPinyin,
+  formatPinyinCasingMessage,
+  isChineseOrPinyinLesson,
+} from './pinyin.ts';
 
 /**
  * 教案 LessonPlan 的 zod 定义。
@@ -232,8 +237,63 @@ export const LessonPlanSchema = z
       checkRefs(plan.performanceTask.objectiveIds, ['performanceTask', 'objectiveIds']);
     }
     checkBrokenLatexInValue(plan, [], ctx);
+    checkPinyinCasingInLessonPlan(plan, ctx);
   })
   .describe('教案');
+
+function checkPinyinCasingInLessonPlan(plan: LessonPlan, ctx: z.RefinementCtx): void {
+  const lessonPinyinContext = isChineseOrPinyinLesson(plan.meta, plan.language);
+
+  const checkString = (text: string, path: (string | number)[], forcePinyinContext: boolean) => {
+    const hits = findCapitalizedPinyin(text, { forcePinyinContext });
+    if (hits.length > 0) {
+      ctx.addIssue({
+        code: 'custom',
+        path,
+        message: formatPinyinCasingMessage(hits),
+      });
+    }
+  };
+
+  const walk = (value: unknown, path: (string | number)[], forcePinyinContext: boolean): void => {
+    if (typeof value === 'string') {
+      checkString(value, path, forcePinyinContext);
+      return;
+    }
+    if (Array.isArray(value)) {
+      value.forEach((item, i) => {
+        walk(item, [...path, i], forcePinyinContext);
+      });
+      return;
+    }
+    if (typeof value === 'object' && value !== null) {
+      for (const [key, entry] of Object.entries(value)) {
+        if (path.length === 0 && (key === 'meta' || key === 'language')) continue;
+        if (
+          path.length === 1 &&
+          path[0] === 'teachingContent' &&
+          key === 'vocabulary' &&
+          Array.isArray(entry)
+        ) {
+          entry.forEach((vocabItem: unknown, idx: number) => {
+            if (typeof vocabItem !== 'object' || vocabItem === null) return;
+            const vocabObj = vocabItem as Record<string, unknown>;
+            const termHasHan =
+              typeof vocabObj.term === 'string' && /[\u4e00-\u9fff]/.test(vocabObj.term);
+            for (const [vk, vv] of Object.entries(vocabObj)) {
+              const ctxFlag = vk === 'reading' ? termHasHan : forcePinyinContext;
+              walk(vv, ['teachingContent', 'vocabulary', idx, vk], ctxFlag);
+            }
+          });
+          continue;
+        }
+        walk(entry, [...path, key], forcePinyinContext);
+      }
+    }
+  };
+
+  walk(plan, [], lessonPinyinContext);
+}
 
 function checkBrokenLatexInValue(
   value: unknown,

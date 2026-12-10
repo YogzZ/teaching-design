@@ -23,7 +23,7 @@ import { withUsageLog, type UsageLogContext } from './usage-log.ts';
 export const LESSON_PLAN_FILE = 'lesson-plan.json';
 
 const lessonPlanJsonSchema = () =>
-  JSON.stringify(z.toJSONSchema(LessonPlanSchema, { io: 'input' }), null, 2);
+  JSON.stringify(z.toJSONSchema(LessonPlanSchema, { io: 'input' }));
 
 function renderMethod(method: Method): string {
   return renderPrompt('lesson-plan/method', {

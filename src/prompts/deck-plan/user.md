@@ -5,3 +5,4 @@
 <lesson-plan>
 {{lessonPlan}}
 </lesson-plan>
+{{materialImages}}

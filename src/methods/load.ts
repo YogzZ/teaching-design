@@ -16,6 +16,12 @@ import { formatIssues, safeParseZh } from '../schema/issues.ts';
 export const METHODS_DIR = fileURLToPath(new URL('../../methods/', import.meta.url));
 export const DEFAULT_METHOD_ID = 'core-literacy';
 
+/** 返回教学方法目录；设置 `TD_ASSETS_DIR` 时优先从打包资源目录读取。 */
+export function defaultMethodsDir(env: Record<string, string | undefined> = process.env): string {
+  const override = env.TD_ASSETS_DIR?.trim();
+  return override ? join(override, 'methods') : METHODS_DIR;
+}
+
 const relativeFile = z
   .string()
   .regex(
@@ -69,8 +75,14 @@ function splitFrontmatter(text: string, path: string): { meta: unknown; body: st
   }
 }
 
+export interface MethodSummary {
+  id: string;
+  title: string;
+  description: string;
+}
+
 /** 列出可用的方法 id。 */
-export async function listMethods(dir = METHODS_DIR): Promise<string[]> {
+export async function listMethods(dir = defaultMethodsDir()): Promise<string[]> {
   const entries = await readdir(dir, { withFileTypes: true });
   return entries
     .filter((e) => e.isDirectory())
@@ -78,8 +90,33 @@ export async function listMethods(dir = METHODS_DIR): Promise<string[]> {
     .sort();
 }
 
+/** 列出可用教学方法的 id、标题和简介（供 UI 下拉选择器使用）。 */
+export async function listMethodSummaries(dir = defaultMethodsDir()): Promise<MethodSummary[]> {
+  const ids = await listMethods(dir);
+  const summaries: MethodSummary[] = [];
+  for (const id of ids) {
+    if (!/^[a-z0-9-]+$/.test(id)) continue;
+    const methodPath = join(dir, id, 'METHOD.md');
+    try {
+      const text = await readFile(methodPath, 'utf8');
+      const { meta } = splitFrontmatter(text, methodPath);
+      const parsed = safeParseZh(FrontmatterSchema, meta);
+      if (parsed.ok) {
+        summaries.push({ id, title: parsed.value.title, description: parsed.value.description });
+      }
+    } catch {
+      // 跳过未就绪目录
+    }
+  }
+  return summaries;
+}
+
 /** 加载方法，并按学科选出参考资料。所有问题在调用模型之前报出。 */
-export async function loadMethod(id: string, subject: string, dir = METHODS_DIR): Promise<Method> {
+export async function loadMethod(
+  id: string,
+  subject: string,
+  dir = defaultMethodsDir(),
+): Promise<Method> {
   if (!/^[a-z0-9-]+$/.test(id)) {
     throw new MethodError(`方法 id 只能含小写字母、数字和 -，实际为 "${id}"`);
   }

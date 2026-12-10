@@ -61,4 +61,3 @@ source: Adapted from OpenMAIC (MIT, THU-MAIC) skills/understanding-by-design/SKI
 - 每个环节都能回答"它服务于哪一条持久理解或哪个基本问题"；答不出的环节删掉或改写。
 - 抽象概念必须有学生实际操作、判断或创造的环节，不能只有讲解。
 - 板书 `boardDesign` 要体现持久理解，而不只是知识点罗列。
-- **语言贴合课堂**：活动指令与任务描述使用符合学段特点的真实教学语言（中文遵循课标教研书面语，英文遵循 SWBAT / Graded Language），不使用「工单」「试跑」「闭环」「模块交付」等工程黑话。

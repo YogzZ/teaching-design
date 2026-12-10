@@ -7,7 +7,7 @@ import type { UsageTotal } from '../llm/usage.ts';
 import { renderMaterials, type Material } from '../pipeline/lesson-input.ts';
 import { withUsageLog } from '../pipeline/usage-log.ts';
 import { renderPrompt } from '../prompts/load.ts';
-import { DEFAULT_TEMPLATE_ID, TEMPLATES_DIR } from '../render/pptx/template.ts';
+import { DEFAULT_TEMPLATE_ID, defaultTemplatesDir } from '../render/pptx/template.ts';
 import { templateIdOf } from '../schema/deck-plan.ts';
 import type { Issue } from '../schema/issues.ts';
 import { parseTemplate, type Template } from '../schema/layout.ts';
@@ -87,6 +87,41 @@ function renderItems(items: RubricItem[], focus: readonly string[]): string {
 const escapeClosing = (value: string, tag: string) =>
   value.replace(new RegExp(`</(${tag})`, 'gi'), '<\\/$1');
 
+/** 评审模型不需要阅读几万字符的 SVG 路径源码（语法已由程序校验），仅保留 caption 与体积摘要。 */
+export function summarizeDeckPlanForJudge(deckPlan: unknown): unknown {
+  if (typeof deckPlan !== 'object' || deckPlan === null || Array.isArray(deckPlan)) {
+    return deckPlan;
+  }
+  const obj = deckPlan as Record<string, unknown>;
+  if (!Array.isArray(obj.slides)) return deckPlan;
+  const slides = (obj.slides as unknown[]).map((slide): unknown => {
+    if (typeof slide !== 'object' || slide === null || Array.isArray(slide)) return slide;
+    const s = slide as Record<string, unknown>;
+    if (typeof s.slots !== 'object' || s.slots === null || Array.isArray(s.slots)) return slide;
+    const rawSlots = s.slots as Record<string, unknown>;
+    let changed = false;
+    const nextSlots: Record<string, unknown> = { ...rawSlots };
+    for (const [key, val] of Object.entries(rawSlots)) {
+      if (
+        typeof val === 'object' &&
+        val !== null &&
+        !Array.isArray(val) &&
+        (val as Record<string, unknown>).kind === 'svg' &&
+        typeof (val as Record<string, unknown>).svg === 'string'
+      ) {
+        const svgStr = (val as Record<string, unknown>).svg as string;
+        nextSlots[key] = {
+          ...(val as Record<string, unknown>),
+          svg: `[SVG 矢量图已省略，共 ${String(svgStr.length)} 字符，已通过语法校验]`,
+        };
+        changed = true;
+      }
+    }
+    return changed ? { ...s, slots: nextSlots } : slide;
+  });
+  return { ...obj, slides };
+}
+
 export function renderNotesOnlySlots(template: Template): string {
   const lines = template.layouts.flatMap((layout) =>
     layout.slots
@@ -101,11 +136,12 @@ export function renderNotesOnlySlots(template: Template): string {
 
 function resolveNotesOnlySlots(deckPlan: unknown): string {
   const candidateId = templateIdOf(deckPlan) ?? DEFAULT_TEMPLATE_ID;
+  const templatesDir = defaultTemplatesDir();
   for (const id of [candidateId, DEFAULT_TEMPLATE_ID]) {
     if (!/^[a-z0-9-]+$/.test(id)) continue;
     try {
       const json: unknown = JSON.parse(
-        readFileSync(join(TEMPLATES_DIR, id, 'template.json'), 'utf8'),
+        readFileSync(join(templatesDir, id, 'template.json'), 'utf8'),
       );
       const parsed = parseTemplate(json);
       if (parsed.ok) return renderNotesOnlySlots(parsed.value);
@@ -136,14 +172,17 @@ export function buildJudgePrompts(input: JudgeInput): { system: string; user: st
       mustHave: expect.mustHave.map((m, i) => `- H${String(i + 1)}：${m}`).join('\n'),
       redFlags: expect.redFlags.map((r, i) => `- R${String(i + 1)}：${r}`).join('\n'),
       notesOnlySlots: input.notesOnlySlots ?? resolveNotesOnlySlots(input.deckPlan),
-      schema: JSON.stringify(z.toJSONSchema(JudgementSchema, { io: 'input' }), null, 2),
+      schema: JSON.stringify(z.toJSONSchema(JudgementSchema, { io: 'input' })),
     }),
     user: renderPrompt('eval-judge/user', {
       lessonInput: escapeClosing(input.lessonInputText.trim(), 'lesson-input'),
       materials: renderMaterials(input.materials),
-      // 紧凑 JSON，节省 token。
+      // 紧凑 JSON，节省 token；SVG 源码摘要化。
       lessonPlan: escapeClosing(JSON.stringify(input.lessonPlan), 'lesson-plan'),
-      deckPlan: escapeClosing(JSON.stringify(input.deckPlan), 'deck-plan'),
+      deckPlan: escapeClosing(
+        JSON.stringify(summarizeDeckPlanForJudge(input.deckPlan)),
+        'deck-plan',
+      ),
     }),
   };
 }

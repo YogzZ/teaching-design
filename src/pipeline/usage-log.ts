@@ -41,6 +41,31 @@ export async function appendUsageLog(
   await appendFile(ctx.path, lines.join('\n') + '\n');
 }
 
+export interface ImageUsageLogEntry {
+  path: string;
+  outDir: string;
+  model: string;
+  passed: boolean;
+  cached: boolean;
+  now?: () => Date;
+}
+
+/** 记录一次生图步骤的用量与缓存命中情况（不记录提示词或密钥）。 */
+export async function appendImageUsageLog(entry: ImageUsageLogEntry): Promise<void> {
+  const at = (entry.now?.() ?? new Date()).toISOString();
+  const line = JSON.stringify({
+    at,
+    step: 'deck-images',
+    outDir: entry.outDir,
+    model: entry.model,
+    images: 1,
+    cached: entry.cached,
+    passed: entry.passed,
+  });
+  await mkdir(dirname(entry.path), { recursive: true });
+  await appendFile(entry.path, `${line}\n`);
+}
+
 /**
  * 运行生成，成功或校验失败都把每一轮的用量写进日志（失败的轮次同样花了 token）。
  * 后续轮次发生网络错误时，前面已完成轮次的用量同样记入。

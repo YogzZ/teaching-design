@@ -1,0 +1,171 @@
+name: Release macOS
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: '发布标签（如 v0.1.0，留空默认 v0.1.0）'
+        required: false
+        default: 'v0.1.0'
+
+permissions:
+  contents: write
+
+jobs:
+  check:
+    uses: ./.github/workflows/ci.yml
+
+  build-mac:
+    needs: check
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            arch: arm64
+          - runner: macos-15-intel
+            arch: x64
+    runs-on: ${{ matrix.runner }}
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Resolve release tag
+        id: meta
+        shell: bash
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            TAG="${{ inputs.tag }}"
+            if [ -z "$TAG" ]; then
+              TAG="v0.1.0"
+            fi
+          else
+            TAG="${{ github.ref_name }}"
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Build portable macOS app (${{ matrix.arch }})
+        run: |
+          node scripts/build-mac-app.ts \
+            --arch "${{ matrix.arch }}" \
+            --download-node \
+            --version "${{ steps.meta.outputs.version }}" \
+            --zip \
+            --zip-name "teaching-design-macos-${{ matrix.arch }}.zip"
+          sh -n "dist/mac/教学设计助手-macOS-${{ matrix.arch }}/教学设计助手.app/Contents/MacOS/teaching-design-launcher"
+          sh -n "dist/mac/教学设计助手-macOS-${{ matrix.arch }}/卸载教学设计助手.command"
+
+      - name: Smoke test packaged app and install-mac.sh (${{ matrix.arch }})
+        shell: bash
+        run: |
+          set -euo pipefail
+          APP="dist/mac/教学设计助手-macOS-${{ matrix.arch }}/教学设计助手.app"
+          ZIP="dist/mac/teaching-design-macos-${{ matrix.arch }}.zip"
+          TMP_SMOKE="$(mktemp -d)"
+          trap 'rm -rf "$TMP_SMOKE"' EXIT
+
+          # 1. 验证内置 Node 与精简版 sharp 可在打包目录内直接栅格化 SVG
+          NODE_PATH="$APP/Contents/Resources/app/node_modules" "$APP/Contents/Resources/bin/node" -e \
+            "import('sharp').then(async ({ default: sharp }) => { const buf = await sharp(Buffer.from('<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 20 20\"><rect width=\"20\" height=\"20\"/></svg>')).png().toBuffer(); if (!buf.length) process.exit(1); })"
+
+          # 2. 启动内置 launcher (--foreground --no-open) 并验证 /api/health 与 /api/methods
+          CFG_DIR="$TMP_SMOKE/cfg"
+          LOG_FILE="$TMP_SMOKE/srv.log"
+          TD_CONFIG_DIR="$CFG_DIR" "$APP/Contents/MacOS/teaching-design-launcher" --foreground --no-open >"$LOG_FILE" 2>&1 &
+          SRV_PID=$!
+          URL=""
+          for _ in $(seq 1 50); do
+            if grep -q "^LISTENING " "$LOG_FILE" 2>/dev/null; then
+              URL="$(grep -m1 "^LISTENING " "$LOG_FILE" | sed 's/^LISTENING //')"
+              break
+            fi
+            sleep 0.1
+          done
+          test -n "$URL"
+          curl -fsS "$URL/api/health" | grep -q '"ok":true'
+          curl -fsS "$URL/api/methods" | grep -q '"core-literacy"'
+          kill -TERM "$SRV_PID"
+          wait "$SRV_PID" || true
+
+          # 3. 沙箱验证 install-mac.sh 本地 ZIP + SHA256SUMS 安装
+          SUMS_FILE="$TMP_SMOKE/SHA256SUMS.txt"
+          SHA="$(shasum -a 256 "$ZIP" | awk '{ print $1 }')"
+          printf "%s  %s\n" "$SHA" "teaching-design-macos-${{ matrix.arch }}.zip" > "$SUMS_FILE"
+          TD_LOCAL_ZIP="$ZIP" \
+          TD_LOCAL_SHA256="$SUMS_FILE" \
+          TD_INSTALL_DIR="$TMP_SMOKE/Applications" \
+          TD_CONFIG_DIR="$TMP_SMOKE/install-cfg" \
+          TD_NO_OPEN=1 \
+            sh scripts/install-mac.sh
+          test -d "$TMP_SMOKE/Applications/教学设计助手.app"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-${{ matrix.arch }}
+          path: dist/mac/teaching-design-macos-${{ matrix.arch }}.zip
+          if-no-files-found: error
+          retention-days: 1
+
+  publish-release:
+    needs: build-mac
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - name: Generate SHA256SUMS.txt
+        run: |
+          cd release-assets
+          sha256sum teaching-design-macos-*.zip > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.build-mac.outputs.tag }}
+        run: |
+          cat > release-notes.md <<EOF
+          ## 教学设计助手（macOS） ${TAG}
+
+          同时支持 Apple Silicon（\`arm64\`）与 Intel Mac（\`x64\`），内置独立 Node 运行时与完整依赖，无需提前安装任何开发工具。
+
+          ### 一键安装 / 升级（推荐）
+          打开「终端」，复制运行：
+          \`\`\`sh
+          curl -fsSL https://raw.githubusercontent.com/${{ github.repository }}/main/scripts/install-mac.sh | sh
+          \`\`\`
+
+          ### 一键卸载（保留已生成的教案与 PPT）
+          \`\`\`sh
+          curl -fsSL https://raw.githubusercontent.com/${{ github.repository }}/main/scripts/uninstall-mac.sh | sh
+          \`\`\`
+
+          ### 手动下载
+          - Apple Silicon（M1/M2/M3/M4）：下载 \`teaching-design-macos-arm64.zip\`
+          - Intel Mac：下载 \`teaching-design-macos-x64.zip\`
+          EOF
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" release-assets/* --clobber
+            gh release edit "$TAG" --notes-file release-notes.md
+          else
+            gh release create "$TAG" release-assets/* \
+              --target "${{ github.sha }}" \
+              --title "教学设计助手 ${TAG}" \
+              --notes-file release-notes.md
+          fi

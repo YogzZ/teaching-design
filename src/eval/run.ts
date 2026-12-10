@@ -8,6 +8,8 @@ import { runLessonPipeline } from '../pipeline/all.ts';
 import { DECK_PLAN_FILE } from '../pipeline/deck-plan.ts';
 import { loadLessonInput } from '../pipeline/lesson-input.ts';
 import { LESSON_PLAN_FILE } from '../pipeline/lesson-plan.ts';
+import { auditPptxBuffer } from '../render/pptx/audit.ts';
+import { DECK_PPTX_FILE } from '../render/pptx/deck.ts';
 import { runCheck, type EvalCase } from './cases.ts';
 import { judgeCase } from './judge.ts';
 import { scoreCase, type CaseResult, type RunResults } from './results.ts';
@@ -81,6 +83,7 @@ export async function runEval(options: RunEvalOptions): Promise<RunResults> {
       outDir: caseDir,
       ...(options.maxAttempts === undefined ? {} : { maxAttempts: options.maxAttempts }),
       getProvider: () => counted.provider,
+      getImageProvider: () => undefined,
       usageLogPath: options.usageLogPath,
       onLog: (msg) => {
         sub.err(msg);
@@ -104,6 +107,18 @@ export async function runEval(options: RunEvalOptions): Promise<RunResults> {
     const checks = (expect.checks ?? []).map((c) =>
       runCheck(c, { lessonPlan: pipeline.plan, deckPlan: pipeline.deck }),
     );
+    const pptxPath = join(caseDir, DECK_PPTX_FILE);
+    if (existsSync(pptxPath)) {
+      const pptxIssues = auditPptxBuffer(await readFile(pptxPath));
+      checks.push({
+        description: 'PPTX 渲染结构与内容自检',
+        ok: pptxIssues.length === 0,
+        actual:
+          pptxIssues.length === 0
+            ? '通过（0 项异常）'
+            : pptxIssues.map((issue) => `${issue.part}: ${issue.message}`).join('；'),
+      });
+    }
 
     const groups = itemsForMethod(options.rubric, method);
     const items = [...groups.lessonPlan, ...groups.method, ...groups.deckPlan];

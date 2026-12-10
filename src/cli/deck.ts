@@ -2,6 +2,7 @@ import { existsSync } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname, join, relative, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
+import { ImageConfigError } from '../image/index.ts';
 import { LlmConfigError } from '../llm/index.ts';
 import {
   formatIssues,
@@ -9,16 +10,20 @@ import {
   totalUsage,
   usageFromError,
 } from '../llm/structured.ts';
+import { formatImageSummary, materializeDeckImages } from '../pipeline/deck-images.ts';
 import { checkDeckPlan, DECK_PLAN_FILE, generateDeckPlan } from '../pipeline/deck-plan.ts';
 import { sha256 } from '../pipeline/run-record.ts';
+import { auditPptxBuffer } from '../render/pptx/audit.ts';
 import { DECK_PPTX_FILE, renderDeckPptx } from '../render/pptx/deck.ts';
 import { DEFAULT_TEMPLATE_ID, loadTemplate, TemplateError } from '../render/pptx/template.ts';
-import { parseDeckPlan, templateIdOf } from '../schema/deck-plan.ts';
+import { parseDeckPlan, templateIdOf, warnSlides, type DeckPlan } from '../schema/deck-plan.ts';
+import type { Template } from '../schema/layout.ts';
 import { parseLessonPlan } from '../schema/lesson-plan.ts';
 import { EXIT, formatRunError, readJsonFile, type Io } from './io.ts';
 import {
   parseMaxAttempts,
   progress,
+  resolveImageProvider,
   resolveProvider,
   usageLine,
   usageLogPath,
@@ -120,7 +125,92 @@ export async function runDeck(args: string[], io: Io, deps: LlmDeps = {}): Promi
   }
 }
 
-const PPTX_USAGE = '用法：td pptx <deck-plan.json> [-o, --out <文件.pptx>]\n';
+async function loadCheckedDeck(
+  deckPath: string,
+  io: Io,
+): Promise<{ deck: DeckPlan; template: Template } | { exit: number }> {
+  const json = await readJsonFile(deckPath, '页计划');
+  if (!json.ok) {
+    io.err(`${json.message}\n`);
+    return { exit: EXIT.usage };
+  }
+  let template: Template;
+  try {
+    template = await loadTemplate(templateIdOf(json.value) ?? DEFAULT_TEMPLATE_ID);
+  } catch (error) {
+    if (!(error instanceof TemplateError)) throw error;
+    io.err(`${error.message}\n`);
+    return { exit: EXIT.usage };
+  }
+  const deck = parseDeckPlan(template, json.value);
+  if (!deck.ok) {
+    io.err(
+      `页计划结构不合法（${String(deck.issues.length)} 处）：\n${formatIssues(deck.issues)}\n`,
+    );
+    return { exit: EXIT.failed };
+  }
+  const issues = checkDeckPlan(deck.value, template);
+  if (issues.length > 0) {
+    io.err(
+      `页计划不符合规则（${String(issues.length)} 处），请修改后重试：\n${formatIssues(issues)}\n`,
+    );
+    return { exit: EXIT.failed };
+  }
+  return { deck: deck.value, template };
+}
+
+const IMAGES_USAGE = '用法：td images <deck-plan.json> [--force]\n';
+
+/** td images：为页计划物化/生成配图并缓存到 images/ 目录。 */
+export async function runImages(args: string[], io: Io, deps: LlmDeps = {}): Promise<number> {
+  const cwd = deps.cwd ?? process.cwd();
+  let parsed;
+  try {
+    parsed = parseArgs({
+      args,
+      options: { force: { type: 'boolean', default: false } },
+      allowPositionals: true,
+    });
+  } catch (error) {
+    io.err(`${(error as Error).message}\n${IMAGES_USAGE}`);
+    return EXIT.usage;
+  }
+  const [deckArg, ...extra] = parsed.positionals;
+  if (deckArg === undefined || extra.length > 0) {
+    io.err(IMAGES_USAGE);
+    return EXIT.usage;
+  }
+  const deckPath = resolve(cwd, deckArg);
+  const loaded = await loadCheckedDeck(deckPath, io);
+  if ('exit' in loaded) return loaded.exit;
+
+  let imageProvider;
+  try {
+    imageProvider = resolveImageProvider(deps, cwd);
+  } catch (error) {
+    if (!(error instanceof ImageConfigError)) throw error;
+    io.err(`${error.message}\n`);
+    return EXIT.usage;
+  }
+
+  const result = await materializeDeckImages({
+    deck: loaded.deck,
+    template: loaded.template,
+    deckDir: dirname(deckPath),
+    mode: 'full',
+    ...(imageProvider ? { imageProvider } : {}),
+    force: parsed.values.force,
+    usageLogPath: usageLogPath(cwd),
+    onLog: (msg) => {
+      io.err(msg);
+    },
+  });
+  const summary = formatImageSummary(result.counts);
+  io.out(`${summary ?? '页计划没有包含图片槽位'}\n`);
+  return EXIT.ok;
+}
+
+const PPTX_USAGE = '用法：td pptx <deck-plan.json> [-o, --out <文件.pptx>] [--no-images]\n';
 
 /**
  * td pptx：页计划渲染为 PPT。渲染前做与生成时相同的检查（结构、引用、字数容量），
@@ -131,7 +221,10 @@ export async function runPptx(args: string[], io: Io, cwd = process.cwd()): Prom
   try {
     parsed = parseArgs({
       args,
-      options: { out: { type: 'string', short: 'o' } },
+      options: {
+        out: { type: 'string', short: 'o' },
+        'no-images': { type: 'boolean', default: false },
+      },
       allowPositionals: true,
     });
   } catch (error) {
@@ -152,41 +245,41 @@ export async function runPptx(args: string[], io: Io, cwd = process.cwd()): Prom
     return EXIT.usage;
   }
 
-  const json = await readJsonFile(deckPath, '页计划');
-  if (!json.ok) {
-    io.err(`${json.message}\n`);
-    return EXIT.usage;
-  }
-  let template;
-  try {
-    template = await loadTemplate(templateIdOf(json.value) ?? DEFAULT_TEMPLATE_ID);
-  } catch (error) {
-    if (!(error instanceof TemplateError)) throw error;
-    io.err(`${error.message}\n`);
-    return EXIT.usage;
-  }
-  const deck = parseDeckPlan(template, json.value);
-  if (!deck.ok) {
-    io.err(
-      `页计划结构不合法（${String(deck.issues.length)} 处）：\n${formatIssues(deck.issues)}\n`,
-    );
-    return EXIT.failed;
-  }
-  const issues = checkDeckPlan(deck.value, template);
-  if (issues.length > 0) {
-    io.err(
-      `页计划不符合规则（${String(issues.length)} 处），请修改后重试：\n${formatIssues(issues)}\n`,
-    );
-    return EXIT.failed;
+  const loaded = await loadCheckedDeck(deckPath, io);
+  if ('exit' in loaded) return loaded.exit;
+
+  let renderedImages: Awaited<ReturnType<typeof materializeDeckImages>>['images'] | undefined;
+  if (!parsed.values['no-images']) {
+    const imageResult = await materializeDeckImages({
+      deck: loaded.deck,
+      template: loaded.template,
+      deckDir: dirname(deckPath),
+      mode: 'offline',
+      onLog: (msg) => {
+        io.err(msg);
+      },
+    });
+    renderedImages = imageResult.images;
   }
 
   try {
     await mkdir(dirname(outPath), { recursive: true });
-    await writeFile(outPath, await renderDeckPptx(deck.value, template));
+    const pptxBuffer = await renderDeckPptx(
+      loaded.deck,
+      loaded.template,
+      renderedImages ? { images: renderedImages } : {},
+    );
+    await writeFile(outPath, pptxBuffer);
+    for (const warning of warnSlides(loaded.deck.slides)) {
+      io.err(`⚠ 页计划提示（${warning.path}）：${warning.message}\n`);
+    }
+    for (const issue of auditPptxBuffer(pptxBuffer)) {
+      io.err(`⚠ PPTX 质检提示（${issue.part}）：${issue.message}\n`);
+    }
   } catch (error) {
     io.err(`写入 ${relative(cwd, outPath)} 失败：${(error as Error).message}\n`);
     return EXIT.failed;
   }
-  io.out(`已导出 PPT：${relative(cwd, outPath)}（${String(deck.value.slides.length)} 页）\n`);
+  io.out(`已导出 PPT：${relative(cwd, outPath)}（${String(loaded.deck.slides.length)} 页）\n`);
   return EXIT.ok;
 }

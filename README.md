@@ -53,7 +53,7 @@ materials:
 - 只改了 `lesson-plan.json` 后再运行 `td all`，会沿用教案并重新生成页计划和 PPT；
 - 只改了 `deck-plan.json` 则不调用模型，只重新导出 PPT。
 
-每步用的模型、方法、提示词版本记录在 `out/<课题>/run.json`。数学与理科公式支持行内 LaTeX（`$...$`），导出时自动转为 Word / PowerPoint 原生可编辑公式（OMML）；PPT 图片槽位目前仍渲染为虚线占位框供老师自行替换。
+每步用的模型、方法、提示词版本记录在 `out/<课题>/run.json`。数学与理科公式支持行内 LaTeX（`$...$`），导出时自动转为 Word / PowerPoint 原生可编辑公式（OMML）；PPT 配图支持矢量 SVG 栅格化、AI 生图（`td images`）、Markdown 资料本地原图复用及虚线占位框降级，并提供 `pnpm td web` 本地轻量图形界面。
 
 教学方法（`lesson.yml` 的 `method`，或命令行 `-m`）：
 

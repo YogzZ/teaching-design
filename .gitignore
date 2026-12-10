@@ -6,3 +6,5 @@ coverage/
 !.env.example
 out/
 *.log
+.DS_Store
+.cache/

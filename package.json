@@ -10,10 +10,15 @@
   "packageManager": "pnpm@12.26.0",
   "scripts": {
     "td": "node src/cli/index.ts",
+    "web": "node src/cli/index.ts web",
+    "build:mac": "node scripts/build-mac-app.ts",
     "typecheck": "tsc --noEmit",
     "lint": "eslint . && prettier --check .",
     "format": "prettier --write .",
-    "test": "vitest run"
+    "test": "vitest run",
+    "test:unit": "vitest run tests/unit",
+    "test:render": "vitest run tests/render",
+    "test:e2e": "vitest run tests/e2e"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
@@ -33,6 +38,7 @@
     "mathml2omml": "^0.5.0",
     "openai": "^7.71.0",
     "pptxgenjs": "^4.0.1",
+    "sharp": "^0.35.6",
     "temml": "^0.14.0",
     "yaml": "^2.9.1",
     "zod": "^4.6.7"

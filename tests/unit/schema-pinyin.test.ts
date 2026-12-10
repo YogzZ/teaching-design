@@ -1,0 +1,177 @@
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { describe, expect, it } from 'vitest';
+import {
+  findCapitalizedPinyin,
+  formatPinyinCasingMessage,
+  isChineseOrPinyinLesson,
+} from '../../src/schema/pinyin.ts';
+
+const ROOT_DIR = fileURLToPath(new URL('../../', import.meta.url));
+
+function collectTextFiles(dir: string): string[] {
+  const out: string[] = [];
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const full = join(dir, entry.name);
+    if (entry.isDirectory()) out.push(...collectTextFiles(full));
+    else if (/\.(json|md|txt|ya?ml)$/i.test(entry.name)) out.push(full);
+  }
+  return out.sort();
+}
+
+describe('pinyin casing detector', () => {
+  it('检出常见普通词、句首、标题、NFD 组合变音符、多行与 SVG <text> 内的大写拼音', () => {
+    const positiveSamples = [
+      '爱好（Àihào）',
+      '爱好（A\u0300iha\u0300o）',
+      '你喜欢做什么？（Nǐ xǐhuan zuò shénme?）',
+      '我喜欢打篮球。（Wǒ xǐhuan dǎ lánqiú.）',
+      '我想画画。\nWǒ xiǎng huà huà.\n我会画画。\nWǒ huì huà huà.',
+      '运动图（Yùndòng tú）',
+      '八张活动图（Bā zhāng huódòng tú）',
+      '冰场上的孩子（Bīngchǎng shàng de háizi）',
+      '两栏名卡（Liǎng lán míngkǎ）',
+      '同一个孩子的两幅图（Tóng yí ge háizi de liǎng fú tú）',
+      '我想滑冰。（Wǒ xiǎng huá bīng.）',
+      '这是我的（Zhèr yǒu shénme?）',
+      '而且（Érqiě）',
+      '安静（Ānjìng）',
+      '绿色（Lǜsè）',
+      "女儿（Nǚ'ér）",
+    ];
+
+    for (const sample of positiveSamples) {
+      const hits = findCapitalizedPinyin(sample);
+      expect(hits.length, `应当检出：${sample}`).toBeGreaterThan(0);
+      expect(hits[0]?.suggested).toBe(hits[0]?.token.toLowerCase());
+    }
+
+    const svgSample =
+      '<svg viewBox="0 0 640 480" data-label="Àihào"><rect x="0" y="0" width="100" height="100" fill="#EAF1FB"/><text x="174" y="201">我想……</text><text x="174" y="233">Wǒ xiǎng…</text></svg>';
+    expect(findCapitalizedPinyin(svgSample, { isSvg: true })).toEqual([
+      { token: 'Wǒ', suggested: 'wǒ' },
+    ]);
+
+    // SVG 属性内的字符不应被扫描
+    const svgAttrOnly =
+      '<svg viewBox="0 0 640 480" aria-label="Wǒ"><text x="10" y="20">wǒ xiǎng…</text></svg>';
+    expect(findCapitalizedPinyin(svgAttrOnly, { isSvg: true })).toEqual([]);
+  });
+
+  it('依 GB/T 16159 放行合法小写拼音与专有名词（地名、白名单、中文姓名、句中专有名词）', () => {
+    const allowed = [
+      '爱好（àihào）',
+      '我想画画。（wǒ xiǎng huà huà.）',
+      '北京（Běijīng）',
+      '中国（Zhōngguó）',
+      "西安（Xī'ān）",
+      '春节（Chūnjié）',
+      '唐朝（Tángcháo）',
+      '孔子（Kǒngzǐ）',
+      '小刚（Xiǎogāng）',
+      '小丽（Xiǎolì）',
+      '王明（Wáng Míng）',
+      '李白（Lǐ Bái）',
+      '张老师（Zhāng Lǎoshī）',
+      '孙中山（Sūn Zhōngshān）',
+      '我去昆明。（wǒ qù Kūnmíng.）',
+      '我跟小美一起去杭州。（wǒ gēn Xiǎoměi yìqǐ qù Hángzhōu.）',
+      '大卫住在上海。（Dàwèi zhù zài Shànghǎi.）',
+    ];
+
+    for (const sample of allowed) {
+      expect(findCapitalizedPinyin(sample), `不应误报：${sample}`).toEqual([]);
+    }
+  });
+
+  it('不误报欧洲变音词、LaTeX 公式、普通英文与代码', () => {
+    const europeanAndStemSamples = [
+      'Émile Durkheim',
+      'Café',
+      'Über',
+      'Álvaro',
+      'Ångström',
+      'Naïve',
+      'Résumé',
+      'André-Marie Ampère',
+      'José',
+      'René Descartes',
+      'Molière',
+      'François',
+      'Pâté',
+      'Sérgio',
+      'Léon',
+      'Céline',
+      'Gérard',
+      'Hélène',
+      'Chloé',
+      'Noël',
+      'Zoé',
+      'Ríos',
+      'Málaga',
+      'A\u0300ngstro\u0308m',
+      'O\u0308sterreich',
+      'Père',
+      'Bête',
+      'Tête',
+      'Fête',
+      'Crème',
+      'Dégas',
+      'Médici',
+      'Schrödinger',
+      '公式 $F_{\\text{浮}} = \\rho_{\\text{液}} g V_{\\text{排}}$',
+      'Look! Say 「Café」 or Résumé in class.',
+    ];
+
+    for (const sample of europeanAndStemSamples) {
+      expect(findCapitalizedPinyin(sample), `不应误报（默认语境）：${sample}`).toEqual([]);
+      expect(
+        findCapitalizedPinyin(sample, { forcePinyinContext: true }),
+        `不应误报（强制汉语语境）：${sample}`,
+      ).toEqual([]);
+    }
+  });
+
+  it('扫描仓库 eval/cases/ 与 tests/fixtures/ 全部语料均无误报', () => {
+    const files = [
+      ...collectTextFiles(join(ROOT_DIR, 'eval', 'cases')),
+      ...collectTextFiles(join(ROOT_DIR, 'tests', 'fixtures')),
+    ];
+    expect(files.length).toBeGreaterThan(10);
+    for (const file of files) {
+      const content = readFileSync(file, 'utf8');
+      expect(findCapitalizedPinyin(content), file).toEqual([]);
+    }
+  });
+
+  it('正确格式化提示语与语境判定函数', () => {
+    const msg = formatPinyinCasingMessage([
+      { token: 'Àihào', suggested: 'àihào' },
+      { token: 'Àihào', suggested: 'àihào' },
+      { token: 'Wǒ', suggested: 'wǒ' },
+    ]);
+    expect(msg).toContain('「Àihào」（应为「àihào」）');
+    expect(msg).toContain('「Wǒ」（应为「wǒ」）');
+    expect(msg).toContain('GB/T 16159');
+
+    expect(
+      isChineseOrPinyinLesson(
+        { subject: '国际中文' },
+        { lessonPlan: '中文', slides: '中文', notes: '中文' },
+      ),
+    ).toBe(true);
+    expect(
+      isChineseOrPinyinLesson(
+        { subject: 'Bilingual' },
+        { lessonPlan: '中文', slides: '汉字标声调拼音', notes: '英文' },
+      ),
+    ).toBe(true);
+    expect(
+      isChineseOrPinyinLesson(
+        { subject: '英语' },
+        { lessonPlan: '中文', slides: '英文', notes: '英文' },
+      ),
+    ).toBe(false);
+  });
+});

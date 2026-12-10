@@ -125,13 +125,15 @@
 
 **实现说明**：
 
-- 模板 `templates/default/template.json`（16:9），11 种版式：计划中的 9 种，加上生词（表格）、句型两种语言课版式。坐标、字号、颜色都在模板里；每个槽位声明字数或条数上限，加载模板时自动用 `slotFitsBox` 校验是否装得进对应文本框（计入 `placeholder` 前缀和列表项目符号缩进）。
+- 模板 `templates/default/template.json`（16:9），13 种版式：基础 9 种（封面、目标、问题情境、讲解、图文、对比、活动步骤、练习、深色收尾母版 `closing` 小结），加上生词（表格）、句型、代码对比（`code-compare`，支持 `preserveIndent`）、短文阅读（`passage`）、全屏大图（`full-image`）与原生数据图表（`chart`：柱状/折线/饼图）。坐标、字号、颜色都在模板里；每个槽位声明字数或条数上限，加载模板时自动用 `slotFitsBox` 校验是否装得进对应文本框（计入 `placeholder` 前缀和列表项目符号缩进）。
+- 主题色与可访问性：`src/render/pptx/themes.ts` 提供 4 套通过 WCAG AA 对比度校验的学段/学科预设色板（`default`、`nature`、`humanities`、`elementary`）；`renderDeckPptx` 绑定 OOXML `SchemeColor` 并重写 `ppt/theme/theme1.xml` 的 `<a:clrScheme>`，按教学环节生成原生分节（`addSection`），标记文本框（`isTextBox: true`），对代码块保留 `xml:space="preserve"`，修复 PptxGenJS 图表 `<c:crossesAt val="autoZero"/>` 缺陷，并由 `auditPptxBuffer` 做渲染后 XML 静态自检。
+- 动态单页示例：`buildDeckPlanPrompts` 按教案学科（语言类/信息科技/理科）动态注入对应版式的单页 JSON 示例，提示词约束同课讲稿承上启下、避免连续 3 页同版式且标题末尾不加句号。
 - 显示宽度按 `displayWidth` 算：汉字和全角标点算 1，ASCII、带声调拼音、IPA 音标算 0.5，组合变音符算 0。
 - 页计划 schema 按模板动态生成，每个版式一个分支。模型只输出 `slides`；`deck-plan.json` 里的环节、目标由代码从教案复制，`td pptx` 渲染时不再需要教案。
-- 规则：如模板指定 `firstLayout` 则第一页必须使用该版式；`phaseId`、`objectiveIds` 必须存在于教案；页面顺序跟随环节顺序；每个环节至少一页；除封面外每页至少对应一个目标；文字不超过槽位容量、上屏文本换行不超行数、列表项与表格单元格不含换行。`td pptx` 渲染前重做同样的检查，老师手改后超出容量会报错，不缩小字号。
+- 规则：如模板指定 `firstLayout` 则第一页必须使用该版式；`phaseId`、`objectiveIds` 必须存在于教案；页面顺序跟随环节顺序；每个环节至少一页；除封面外每页至少对应一个目标；文字不超过硬上限（安全上限 1.1 倍，超安全上限在可读下限 ≥ 16pt 内自动微调 1–2pt 字号）、非 `multiline` 上屏文本框/列表项/表格单元格不含换行符。`td pptx` 渲染前重做同样的检查，超出硬上限报错。
 - 备注 = 【环节｜时长｜目标】+ 讲稿 + 写进备注的槽位（如练习的参考答案）。表格单元格使用磅级内边距，选择题选项可配置 `bullet: false` 去掉圆点。
-- 公式：第一版统一使用普通文字和 Unicode 符号，不用 LaTeX，未引入 `latex-to-omml.ts`。可编辑公式以后单独做。
-- 图片：只画虚线占位框，写"此处放置：…"。
+- 公式：已通过 `temml` + `mathml2omml` + `fflate` 实现 Word / PowerPoint 原生可编辑公式（OMML），详见下方「真实验收后质量升级」。
+- 图片：已支持 `svg`（经 `sharp` 栅格化）、`generate`（AI 生图，单课上限 6 张）、`local`（资料原图复用）与 `placeholder`（虚线占位框），详见下方「PPT 配图」。
 - 真实模型验收记录见 [eval-log.md](eval-log.md)。
 
 ## M6 一键流程与修改重跑
@@ -150,7 +152,7 @@
 
 ## M7 ChatGPT 订阅接入
 
-- 参考 `reference/openmaic/code/chatgpt-plan/`，改写为本地版：`td login chatgpt` 起本机回调端口完成 OAuth（PKCE），token 存 `~/.config/teaching-design/`（0600），自动刷新，`td logout chatgpt` 吊销。
+- 参考 `reference/openmaic/code/chatgpt-plan/`，改写为本地版：`td login chatgpt` 起本机回调端口完成 OAuth（PKCE），token 仅保存在 `~/.config/teaching-design/`（权限 `0600`，绝不写入项目目录或日志，仅限订阅者本人使用），自动刷新，`td logout chatgpt` 吊销。
 - provider 通过 Responses API 调用，额度用尽、需重新登录等错误给出明确提示。
 - **开工前先确认**：OpenMAIC 用的动态客户端注册（`dynamic_agent_client`）对第三方本地工具是否同样开放，以及 OpenAI 当前的使用条款。不满足就暂缓本阶段，告知用户。
 
@@ -212,12 +214,23 @@
 - **中英文双标准教学表达规范 & 标题容量放宽**：提示词（`src/prompts/`）、全部 5 套 `METHOD.md` 与 `eval/rubric.md` 加入中文课标教研书面语（贴合学段、禁用工程/职场黑话）与英文教学规范（SWBAT/Bloom、ACTFL/CEFR Can-Do、CELTA Graded Language）；默认模板内容页标题槽位由 `maxChars: 18, fontSize: 30` 调整为 `maxChars: 20, fontSize: 28`。
 - **评审盲区修复**：`eval-judge` 自动从模板读取 `target: "notes"` 槽位说明（如练习页 `answer` 仅写入演讲者备注），避免继续误判为"屏幕上泄露答案"。
 
+- **PPT 配图（2026-12-09 已落地）**：`image-text` 图片槽位升级为 `kind: 'image'`，支持四种来源：`svg`（理科/结构矢量图经 `sharp` 栅格化为高清 PNG）、`generate`（OpenAI 兼容 `/images/generations` 文生图，单课上限 6 张，按 prompt/model/比例哈希缓存到 `out/<课题>/images/`）、`local` / 任意槽位手填 `src`（老师本地图片直接覆盖嵌入）、以及 `lesson.yml` 引用的 `.md` 资料本地插图自动提取并 copy-on-use 复用；未配置 `IMAGE_API_KEY` 或单张生图失败时自动降级为虚线占位框继续导出，`td images` 可单独物化/重跑，`td pptx`/`td all` 支持 `--no-images`。
+
+## macOS 轻量桌面启动器与卸载（A1，2026-12-10 已落地）
+
+为不熟悉命令行/TUI 的 macOS 教师提供“本地 Web UI + 一键启动/卸载”打包形态，核心仍复用 `runLessonPipeline` 与 `lesson-plan.json` / `deck-plan.json` 磁盘产物驱动：
+
+- **可重定位资源与无头边界**：`src/prompts/load.ts`、`src/methods/load.ts`、`src/render/pptx/template.ts` 支持 `TD_ASSETS_DIR` 覆盖；`imageSlotKey` 移至 `src/schema/deck-plan.ts`，`src/render/pptx/deck.ts` 不再运行期拖入 `node:fs`/`sharp`；`src/pipeline/all.ts` 为冲突停止错误补充结构化 `errorCode`。
+- **本地 Web 服务与轻量界面（`src/web/` + `td web`）**：仅监听 `127.0.0.1`、强制 `Host` 与 `X-TD-Token` 校验；配置与 API 密钥保存在 `~/.config/teaching-design/config.json`（`0600` 权限，界面仅显示掩码）；支持课题列表、表单新建/编辑、`.txt`/`.md`/图片上传、SSE 实时进度、智能增量与单步重跑（`仅导出 Word` / `按教案重生成 PPT` / `仅导出 PPT` / `强制重生成`）、冲突一键抉择、连接测试及“保留教案的彻底卸载”。
+- **macOS 打包与独立卸载器（`scripts/build-mac-app.mjs`）**：使用仓库内置 `rolldown` 打出 `教学设计助手.app`（支持 `--download-node` 内置校验过的官方独立版 Node 或 `--node-bin`、`--dev-local-node` 本机测试、`--version`、`--zip` / `--zip-name`），并随包附带双击即可停止后台服务、清理配置与密钥、将 `.app` 移至废纸篓且保留 `~/Documents/教学设计` 的 `卸载教学设计助手.command`。
+- **GitHub Releases 与一键安装/卸载（`.github/workflows/release-mac.yml`、`scripts/install-mac.sh`、`scripts/uninstall-mac.sh`）**：推送 `v*` 标签或手动触发 workflow 后在 `macos-15`（`arm64`）与 `macos-15-intel`（`x64`）并行出包并生成 `SHA256SUMS.txt` 发布到 GitHub Releases；老师可通过单条 `curl -fsSL ... | sh` 命令完成自动识别芯片、校验安装/平滑升级（保留密钥与教案），或用单条 `uninstall-mac.sh` 命令彻底卸载。
+
+- **PPT 提示词、模板与重试闭环升级（2026-12-10 已落地）**：补齐 `src/prompts/deck-plan/system.md` 中的暗规则明文（列表/单元格/单行框禁 `\n`、`notes` 必填、防泄露、图片规范与单页微示例）并压缩注入 Schema；校准 `vocabulary`（18pt，`term` 8/`reading` 9）、`pattern`（28pt，20 字）与 `image.caption`（36 字）并新增 `code-compare`（保留缩进与等宽字体）与 `passage` 版式；校验升级为单趟合并报错（`validateSlidesSinglePass`）+ 10% 软弹性缓冲（渲染器按 `effectiveFontSize` 自动下浮 1–2pt，不低于 16pt）；重试机制支持局部单页 Patch（`planDeckSlidePatch` + `patch-feedback.md`）；清理封面底栏与正文标题下横线等母版装饰痕。
+- **约束边界、提示词与 CI 加固（2026-12-10 已落地）**：解耦 `cli ↔ web` 双向依赖（`src/web/run.ts` + ESLint `**/cli/**` / `**/web/**` 与全 `src/` 厂商/渲染库隔离）；新增 `path-guard.ts` 拦截本地图片与 Markdown 附图越界/软链逃逸；将 `auditPptxBuffer` 与 `warnSlides` 接入 `td all` 与 `td web`；压缩 Schema 体积、移除 14× 重复 `title.hint`、Judge 省略长 `<svg>`、动态注入当前主题色并显式化 `multiline` 校验、清理 5 套 `METHOD.md` 中的全局重复规则；消除 `TD_ASSETS_DIR` 并发改写 `process.env`；迁移 `scripts/build-mac-app.ts` 纳入类型检查并补充 macOS 安装/卸载沙箱与 Web loopback 测试；复用 `ci.yml`、接入 `shellcheck` 与打包产物真机冒烟，并按 `/no-prose` 精简 `AGENTS.md` 及清理过期文档。
+
 ## 以后（未排期）
 
-- **PPT 配图与占位框改进（待定，暂未实施）**：目前 `image-text` 图片槽位仅渲染为虚线文字占位框。后续如要替换真实视觉内容，候选三条路线可按需组合评估：
-  1. **理科矢量图（SVG → 高清位图/嵌入图）**：受力分析、光路图、实验装置与函数曲线由结构化图元或模型生成 SVG 后栅格化插入；
-  2. **文科/低龄插图（AI 生图 API）**：人物动作、生活场景与语言课词卡按配图提示词调用生图模型离线生成并缓存；
-  3. **无图版式增强**：丰富时间轴、流程图、对话气泡、句型卡与游戏闯关格等纯排版交互版式，减少必须配图的场景（注意：需另行评估项目范围约定并经用户确认后再启动）。
+- **PDF/Word 教材原图提取**：当前仅支持从 `.md` 资料提取本地图片；PDF 用 `unpdf` 提取文本、接 MinerU 提取公式/表格与附图放到以后。
 
 - **局部修改 `td patch`**：对 `lesson-plan.json` 或 `deck-plan.json` 应用一批改动（如修改某环节的时长、替换某页的标题），改完整体重新校验，有一处不合法就整批拒绝、文件不变。参考 OpenMAIC `patch_stage`（`lib/server/agent-runtime/dsl-tools.ts`、`course-edit/apply.ts`）的"整批校验、原子生效"。不需要模型。现在老师直接改 JSON 后运行 `td all` 也能达到目的，等手改不方便时再做。
 
@@ -233,7 +246,7 @@
 
 - **Agent 编排**（模型从一组工具里自己选择调用，如 OpenMAIC 基于 pi-agent-core 的工作台）：本项目每步一次结构化调用，固定流程更省 token、结果更稳定。OpenMAIC 自己的项目规划器也新增了单次调用版本，生成器已改用它。上下文压缩、工具白名单等只为长时间循环服务，同样不需要。
 - **各页并行生成、多模型备用链**：页计划只有一次调用，没有可并行的部分；一个模型配置加明确的报错就够。
-- 多角色课堂、旁白与语音、图片与视频生成、互动组件、实时进度推送、数据库持久化：超出"教案 + PPT"的范围。
+- 多角色课堂、旁白与语音、视频生成、互动组件、实时进度推送、数据库持久化：超出"教案 + PPT"的范围。
 
 ## 待定问题
 

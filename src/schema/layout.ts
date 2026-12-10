@@ -16,6 +16,12 @@ const id = z.string().regex(/^[a-z][a-z0-9-]*$/, '只能含小写字母、数字
 const fieldId = z.string().regex(/^[a-z][A-Za-z0-9]*$/, '用 camelCase，如 leftTitle');
 const count = z.number().int().positive();
 
+export const ASPECT_RATIOS = ['1:1', '4:3', '16:9', '3:4'] as const;
+export type AspectRatio = (typeof ASPECT_RATIOS)[number];
+
+export const THEME_PRESET_IDS = ['default', 'nature', 'humanities', 'elementary'] as const;
+export type ThemePresetId = (typeof THEME_PRESET_IDS)[number];
+
 export const BoxSchema = z.strictObject({
   x: z.number().nonnegative(),
   y: z.number().nonnegative(),
@@ -23,6 +29,7 @@ export const BoxSchema = z.strictObject({
   h: z.number().positive(),
   fontSize: z.number().positive(),
   bold: z.boolean().optional(),
+  fontFace: z.string().min(1).optional(),
   align: z.enum(['left', 'center', 'right']).optional(),
   valign: z.enum(['top', 'middle', 'bottom']).optional(),
   /** 主题色名，见 theme.colors。 */
@@ -33,6 +40,30 @@ export const BoxSchema = z.strictObject({
   style: z.enum(['placeholder']).optional(),
 });
 export type Box = z.output<typeof BoxSchema>;
+
+export const ImageBoxSchema = z.strictObject({
+  x: z.number().nonnegative(),
+  y: z.number().nonnegative(),
+  w: z.number().positive(),
+  h: z.number().positive(),
+  /** 降级为虚线占位框时的说明字号，默认 18。 */
+  fontSize: z.number().positive().optional(),
+  color: z.string().optional(),
+  fill: z.string().optional(),
+});
+export type ImageBox = z.output<typeof ImageBoxSchema>;
+
+export const ChartBoxSchema = z.strictObject({
+  x: z.number().nonnegative(),
+  y: z.number().nonnegative(),
+  w: z.number().positive(),
+  h: z.number().positive(),
+  /** 是否显示数据值标签，默认 true。 */
+  showValue: z.boolean().optional(),
+  /** 是否显示图例；不设时多系列或饼图自动显示。 */
+  showLegend: z.boolean().optional(),
+});
+export type ChartBox = z.output<typeof ChartBoxSchema>;
 
 const slotBase = {
   id: fieldId,
@@ -49,6 +80,10 @@ export const SlotSchema = z.discriminatedUnion('kind', [
     maxChars: count,
     /** notes：不上屏，写进备注（如练习的参考答案）。 */
     target: z.literal('notes').optional(),
+    /** 保留首行前导空格缩进（如代码块）。 */
+    preserveIndent: z.boolean().optional(),
+    /** 允许文本内部包含换行符（如代码块、课文原文）。 */
+    multiline: z.boolean().optional(),
     box: BoxSchema.optional(),
   }),
   z.strictObject({
@@ -81,6 +116,23 @@ export const SlotSchema = z.discriminatedUnion('kind', [
     maxRows: count,
     box: BoxSchema,
   }),
+  z.strictObject({
+    ...slotBase,
+    kind: z.literal('image'),
+    maxCaptionChars: count,
+    preferredAspectRatio: z.enum(ASPECT_RATIOS).optional(),
+    fit: z.enum(['contain', 'cover']).optional(),
+    box: ImageBoxSchema,
+  }),
+  z.strictObject({
+    ...slotBase,
+    kind: z.literal('chart'),
+    maxCategories: count,
+    maxCategoryChars: count,
+    maxSeries: count,
+    maxSeriesNameChars: count,
+    box: ChartBoxSchema,
+  }),
 ]);
 export type Slot = z.output<typeof SlotSchema>;
 
@@ -89,8 +141,8 @@ export const LayoutSchema = z.strictObject({
   name: z.string().min(1),
   /** 给模型看的用途说明：什么内容用这个版式。 */
   purpose: z.string().min(1),
-  /** 母版：cover 是满版底色的封面，content 是带标题栏的内容页。 */
-  master: z.enum(['cover', 'content']),
+  /** 母版：cover 是满版底色的封面，content 是带标题栏的内容页，closing 是深色收尾页。 */
+  master: z.enum(['cover', 'content', 'closing']),
   /** 允许不对应任何教学目标（如封面）。 */
   objectivesOptional: z.boolean().optional(),
   slots: z.array(SlotSchema).min(1),
@@ -198,7 +250,11 @@ export const TemplateSchema = z
           if (box.x + box.w > t.slide.width + 1e-9 || box.y + box.h > t.slide.height + 1e-9) {
             ctx.addIssue({ code: 'custom', path: [...path, 'box'], message: '文本框超出页面' });
           }
-          for (const color of [box.color, box.fill]) {
+          const boxColors = [
+            'color' in box ? box.color : undefined,
+            'fill' in box ? box.fill : undefined,
+          ];
+          for (const color of boxColors) {
             if (color !== undefined && !(color in t.theme.colors)) {
               ctx.addIssue({
                 code: 'custom',
@@ -227,6 +283,31 @@ export const LINE_HEIGHT = 1.2;
 export const LIST_PARA_SPACE = 6;
 /** 实际使用不超过每行字数的 75%。 */
 export const SAFE_RATIO = 0.75;
+/** 允许超过安全容量上限的弹性比例（10% 以内通过渲染字号微调放行）。 */
+export const SOFT_OVERFLOW_RATIO = 1.1;
+/** 软弹性触发时字号最多下浮 2pt，且不低于 16pt。 */
+export const MAX_FONT_STEP_DOWN_PT = 2;
+export const MIN_SOFT_FONT_SIZE_PT = 16;
+
+export function hardCharLimit(maxChars: number): number {
+  return Math.ceil(maxChars * SOFT_OVERFLOW_RATIO);
+}
+
+/**
+ * 在安全容量内保持原字号；超出安全容量 5% 内降 1pt、5% 以上降 2pt，
+ * 不低于 16pt（且原字号本就小于 16pt 时不再放大）。
+ */
+export function effectiveFontSize(
+  baseFontSize: number,
+  actualWidth: number,
+  safeMax: number,
+): number {
+  if (actualWidth <= safeMax || safeMax <= 0) return baseFontSize;
+  const excess = (actualWidth - safeMax) / safeMax;
+  const stepDown = excess <= 0.05 ? 1 : MAX_FONT_STEP_DOWN_PT;
+  const floor = Math.min(baseFontSize, MIN_SOFT_FONT_SIZE_PT);
+  return Math.max(floor, baseFontSize - stepDown);
+}
 
 /**
  * 显示宽度，以一个汉字为 1：ASCII、带声调拼音及扩展拉丁、IPA 音标与修饰字母算半个字，
@@ -264,8 +345,9 @@ export function linesFor(chars: number, cpl: number): number {
 
 /** 槽位声明的容量能否装进它的文本框；返回不匹配的原因，装得下时返回 undefined。 */
 export function slotFitsBox(slot: Slot): string | undefined {
-  if (!slot.box) return undefined;
-  const { w, h, fontSize } = slot.box;
+  if (!slot.box || slot.kind === 'chart') return undefined;
+  const { w, h } = slot.box;
+  const fontSize = slot.box.fontSize ?? 18;
   const lines = lineCount(h, fontSize);
   switch (slot.kind) {
     case 'text': {
@@ -275,6 +357,13 @@ export function slotFitsBox(slot: Slot): string | undefined {
       return need <= lines
         ? undefined
         : `${String(slot.maxChars)} 字需要 ${String(need)} 行，文本框只有 ${String(lines)} 行（每行 ${String(cpl)} 字）`;
+    }
+    case 'image': {
+      const cpl = charsPerLine(w, fontSize);
+      const need = linesFor(slot.maxCaptionChars + displayWidth(PLACEHOLDER_PREFIX), cpl);
+      return need <= lines
+        ? undefined
+        : `${String(slot.maxCaptionChars)} 字占位说明需要 ${String(need)} 行，图片框只有 ${String(lines)} 行（每行 ${String(cpl)} 字）`;
     }
     case 'list': {
       const indentIn = slot.bullet === false ? 0 : (fontSize * 1.2) / 72;

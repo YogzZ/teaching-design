@@ -9,7 +9,7 @@
     "fontFace": "微软雅黑",
     "colors": {
       "primary": "1F4E79",
-      "accent": "C55A11",
+      "accent": "B34F0B",
       "text": "262626",
       "muted": "595959",
       "light": "EAF1FB",
@@ -36,7 +36,7 @@
             "x": 0.8,
             "y": 2.2,
             "w": 11.73,
-            "h": 2.0,
+            "h": 2,
             "fontSize": 44,
             "bold": true,
             "color": "white",
@@ -76,7 +76,6 @@
           "kind": "text",
           "required": true,
           "maxChars": 20,
-          "hint": "写本页学生要发现或完成的事，不用「知识讲解」「课堂总结」这类空泛标题",
           "box": {
             "x": 0.6,
             "y": 0.35,
@@ -119,7 +118,6 @@
           "kind": "text",
           "required": true,
           "maxChars": 20,
-          "hint": "写本页学生要发现或完成的事，不用「知识讲解」「课堂总结」这类空泛标题",
           "box": {
             "x": 0.6,
             "y": 0.35,
@@ -180,7 +178,6 @@
           "kind": "text",
           "required": true,
           "maxChars": 20,
-          "hint": "写本页学生要发现或完成的事，不用「知识讲解」「课堂总结」这类空泛标题",
           "box": {
             "x": 0.6,
             "y": 0.35,
@@ -223,7 +220,6 @@
           "kind": "text",
           "required": true,
           "maxChars": 20,
-          "hint": "写本页学生要发现或完成的事，不用「知识讲解」「课堂总结」这类空泛标题",
           "box": {
             "x": 0.6,
             "y": 0.35,
@@ -237,22 +233,22 @@
         },
         {
           "id": "image",
-          "label": "图片说明",
-          "kind": "text",
+          "label": "配图",
+          "kind": "image",
           "required": true,
-          "maxChars": 30,
+          "maxCaptionChars": 36,
+          "preferredAspectRatio": "4:3",
+          "fit": "contain",
           "box": {
             "x": 0.8,
             "y": 1.65,
             "w": 5.6,
-            "h": 5.0,
+            "h": 5,
             "fontSize": 18,
             "color": "muted",
-            "style": "placeholder",
-            "align": "center",
-            "valign": "middle"
+            "fill": "light"
           },
-          "hint": "描述这里要放什么图，如「轮船与石块的对比照片」；不生成图片，老师自行替换"
+          "hint": "按内容选择模式：理科/结构/流程示意图优先用 svg；故事、人物、风景或低龄插图用 generate；已有资料原图用 local；需要老师实拍或自备的图片用 placeholder"
         },
         {
           "id": "points",
@@ -265,7 +261,7 @@
             "x": 6.8,
             "y": 1.65,
             "w": 5.7,
-            "h": 5.0,
+            "h": 5,
             "fontSize": 22,
             "color": "text"
           }
@@ -284,7 +280,6 @@
           "kind": "text",
           "required": true,
           "maxChars": 20,
-          "hint": "写本页学生要发现或完成的事，不用「知识讲解」「课堂总结」这类空泛标题",
           "box": {
             "x": 0.6,
             "y": 0.35,
@@ -369,6 +364,109 @@
       ]
     },
     {
+      "id": "code-compare",
+      "name": "代码对比",
+      "master": "content",
+      "purpose": "并列比较两段保留缩进与换行的代码或伪代码（如正确写法 vs 错误写法、缩进差异对比）",
+      "slots": [
+        {
+          "id": "title",
+          "label": "页标题",
+          "kind": "text",
+          "required": true,
+          "maxChars": 20,
+          "box": {
+            "x": 0.6,
+            "y": 0.35,
+            "w": 12.1,
+            "h": 0.95,
+            "fontSize": 28,
+            "bold": true,
+            "color": "primary",
+            "valign": "middle"
+          }
+        },
+        {
+          "id": "leftTitle",
+          "label": "左栏标题",
+          "kind": "text",
+          "required": true,
+          "maxChars": 12,
+          "box": {
+            "x": 0.8,
+            "y": 1.65,
+            "w": 5.65,
+            "h": 0.65,
+            "fontSize": 22,
+            "bold": true,
+            "color": "white",
+            "fill": "primary",
+            "align": "center",
+            "valign": "middle"
+          }
+        },
+        {
+          "id": "leftCode",
+          "label": "左栏代码",
+          "kind": "text",
+          "required": true,
+          "maxChars": 160,
+          "preserveIndent": true,
+          "hint": "多行代码，可用 \\n 换行并保留前导空格缩进",
+          "box": {
+            "x": 0.8,
+            "y": 2.4,
+            "w": 5.65,
+            "h": 4.4,
+            "fontSize": 16,
+            "fontFace": "Courier New",
+            "color": "text",
+            "fill": "light"
+          },
+          "multiline": true
+        },
+        {
+          "id": "rightTitle",
+          "label": "右栏标题",
+          "kind": "text",
+          "required": true,
+          "maxChars": 12,
+          "box": {
+            "x": 6.85,
+            "y": 1.65,
+            "w": 5.65,
+            "h": 0.65,
+            "fontSize": 22,
+            "bold": true,
+            "color": "white",
+            "fill": "accent",
+            "align": "center",
+            "valign": "middle"
+          }
+        },
+        {
+          "id": "rightCode",
+          "label": "右栏代码",
+          "kind": "text",
+          "required": true,
+          "maxChars": 160,
+          "preserveIndent": true,
+          "hint": "多行代码，可用 \\n 换行并保留前导空格缩进",
+          "box": {
+            "x": 6.85,
+            "y": 2.4,
+            "w": 5.65,
+            "h": 4.4,
+            "fontSize": 16,
+            "fontFace": "Courier New",
+            "color": "text",
+            "fill": "light"
+          },
+          "multiline": true
+        }
+      ]
+    },
+    {
       "id": "steps",
       "name": "活动步骤",
       "master": "content",
@@ -380,7 +478,6 @@
           "kind": "text",
           "required": true,
           "maxChars": 20,
-          "hint": "写本页学生要发现或完成的事，不用「知识讲解」「课堂总结」这类空泛标题",
           "box": {
             "x": 0.6,
             "y": 0.35,
@@ -421,7 +518,7 @@
             "x": 0.8,
             "y": 5.95,
             "w": 11.7,
-            "h": 1.0,
+            "h": 1,
             "fontSize": 20,
             "color": "muted"
           },
@@ -441,7 +538,6 @@
           "kind": "text",
           "required": true,
           "maxChars": 20,
-          "hint": "写本页学生要发现或完成的事，不用「知识讲解」「课堂总结」这类空泛标题",
           "box": {
             "x": 0.6,
             "y": 0.35,
@@ -463,7 +559,7 @@
             "x": 0.8,
             "y": 1.65,
             "w": 11.7,
-            "h": 2.0,
+            "h": 2,
             "fontSize": 24,
             "color": "text"
           }
@@ -480,7 +576,7 @@
             "x": 0.8,
             "y": 3.8,
             "w": 11.7,
-            "h": 3.0,
+            "h": 3,
             "fontSize": 22,
             "color": "text"
           },
@@ -509,7 +605,6 @@
           "kind": "text",
           "required": true,
           "maxChars": 20,
-          "hint": "写本页学生要发现或完成的事，不用「知识讲解」「课堂总结」这类空泛标题",
           "box": {
             "x": 0.6,
             "y": 0.35,
@@ -531,23 +626,23 @@
             {
               "id": "term",
               "label": "词语",
-              "maxChars": 6,
+              "maxChars": 8,
               "required": true,
-              "width": 0.22
+              "width": 0.27
             },
             {
               "id": "reading",
               "label": "读音",
-              "maxChars": 8,
+              "maxChars": 9,
               "required": false,
-              "width": 0.3
+              "width": 0.29
             },
             {
               "id": "gloss",
               "label": "释义",
               "maxChars": 14,
               "required": false,
-              "width": 0.48
+              "width": 0.44
             }
           ],
           "box": {
@@ -555,7 +650,7 @@
             "y": 1.65,
             "w": 11.7,
             "h": 5.2,
-            "fontSize": 20,
+            "fontSize": 18,
             "color": "text"
           }
         }
@@ -573,7 +668,6 @@
           "kind": "text",
           "required": true,
           "maxChars": 20,
-          "hint": "写本页学生要发现或完成的事，不用「知识讲解」「课堂总结」这类空泛标题",
           "box": {
             "x": 0.6,
             "y": 0.35,
@@ -590,13 +684,13 @@
           "label": "句型结构",
           "kind": "text",
           "required": true,
-          "maxChars": 18,
+          "maxChars": 20,
           "box": {
             "x": 0.8,
             "y": 1.75,
             "w": 11.7,
             "h": 1.3,
-            "fontSize": 32,
+            "fontSize": 28,
             "bold": true,
             "color": "accent",
             "fill": "light",
@@ -640,10 +734,10 @@
       ]
     },
     {
-      "id": "summary",
-      "name": "小结",
+      "id": "passage",
+      "name": "课文原文",
       "master": "content",
-      "purpose": "本课结论和方法的梳理，以及留给下节课的问题",
+      "purpose": "呈现语言课短课文、对话原文或语文/历史精读材料，供学生圈画、朗读或分析",
       "slots": [
         {
           "id": "title",
@@ -651,7 +745,6 @@
           "kind": "text",
           "required": true,
           "maxChars": 20,
-          "hint": "写本页学生要发现或完成的事，不用「知识讲解」「课堂总结」这类空泛标题",
           "box": {
             "x": 0.6,
             "y": 0.35,
@@ -660,6 +753,190 @@
             "fontSize": 28,
             "bold": true,
             "color": "primary",
+            "valign": "middle"
+          }
+        },
+        {
+          "id": "body",
+          "label": "原文",
+          "kind": "text",
+          "required": true,
+          "maxChars": 220,
+          "hint": "短课文或对话原文，可用 \\n 分句或分角色换行",
+          "box": {
+            "x": 0.8,
+            "y": 1.65,
+            "w": 11.7,
+            "h": 4.15,
+            "fontSize": 20,
+            "color": "text",
+            "fill": "light"
+          },
+          "multiline": true
+        },
+        {
+          "id": "prompt",
+          "label": "阅读任务",
+          "kind": "text",
+          "required": false,
+          "maxChars": 45,
+          "hint": "阅读或圈画任务要求，不要在此泄露答案或可照抄范例",
+          "box": {
+            "x": 0.8,
+            "y": 5.95,
+            "w": 11.7,
+            "h": 0.95,
+            "fontSize": 20,
+            "bold": true,
+            "color": "accent",
+            "valign": "middle"
+          }
+        }
+      ]
+    },
+    {
+      "id": "full-image",
+      "name": "大图",
+      "master": "content",
+      "purpose": "需要一张大图作为核心观察对象（地图、实验全景、结构图、作品赏析）时使用，减少同页文字",
+      "slots": [
+        {
+          "id": "title",
+          "label": "页标题",
+          "kind": "text",
+          "required": true,
+          "maxChars": 20,
+          "box": {
+            "x": 0.6,
+            "y": 0.35,
+            "w": 12.1,
+            "h": 0.95,
+            "fontSize": 28,
+            "bold": true,
+            "color": "primary",
+            "valign": "middle"
+          }
+        },
+        {
+          "id": "image",
+          "label": "核心大图",
+          "kind": "image",
+          "required": true,
+          "maxCaptionChars": 40,
+          "preferredAspectRatio": "16:9",
+          "fit": "contain",
+          "box": {
+            "x": 0.8,
+            "y": 1.55,
+            "w": 11.7,
+            "h": 4.5,
+            "fontSize": 18,
+            "color": "muted",
+            "fill": "light"
+          },
+          "hint": "按内容选择模式：理科/结构/流程示意图优先用 svg；故事、人物、风景或插图用 generate；已有资料原图用 local；需要老师实拍或自备的图片用 placeholder"
+        },
+        {
+          "id": "caption",
+          "label": "观察提示",
+          "kind": "text",
+          "required": false,
+          "maxChars": 30,
+          "hint": "可选，一句话点出观察焦点或提问，不写长段文字",
+          "box": {
+            "x": 0.8,
+            "y": 6.2,
+            "w": 11.7,
+            "h": 0.7,
+            "fontSize": 20,
+            "bold": true,
+            "color": "accent",
+            "align": "center",
+            "valign": "middle"
+          }
+        }
+      ]
+    },
+    {
+      "id": "chart",
+      "name": "数据图表",
+      "master": "content",
+      "purpose": "教案包含可量化对比、变化趋势或构成比例的数据时使用，渲染为原生可编辑图表",
+      "slots": [
+        {
+          "id": "title",
+          "label": "页标题",
+          "kind": "text",
+          "required": true,
+          "maxChars": 20,
+          "box": {
+            "x": 0.6,
+            "y": 0.35,
+            "w": 12.1,
+            "h": 0.95,
+            "fontSize": 28,
+            "bold": true,
+            "color": "primary",
+            "valign": "middle"
+          }
+        },
+        {
+          "id": "chart",
+          "label": "数据图表",
+          "kind": "chart",
+          "required": true,
+          "maxCategories": 8,
+          "maxCategoryChars": 12,
+          "maxSeries": 3,
+          "maxSeriesNameChars": 12,
+          "hint": "chartType 选 bar/line/pie；pie 仅 1 个系列且数值非负。只能使用教案里明确给出的真实数据，不要编造数值",
+          "box": {
+            "x": 0.8,
+            "y": 1.65,
+            "w": 7.6,
+            "h": 5,
+            "showValue": true
+          }
+        },
+        {
+          "id": "points",
+          "label": "数据解读",
+          "kind": "list",
+          "required": false,
+          "maxItems": 3,
+          "maxItemChars": 22,
+          "hint": "可选，1–3 条数据观察结论或引导问题",
+          "box": {
+            "x": 8.8,
+            "y": 1.65,
+            "w": 3.7,
+            "h": 5,
+            "fontSize": 20,
+            "color": "text"
+          }
+        }
+      ]
+    },
+    {
+      "id": "summary",
+      "name": "小结",
+      "master": "closing",
+      "purpose": "本课结论和方法的梳理，以及留给下节课的问题",
+      "slots": [
+        {
+          "id": "title",
+          "label": "页标题",
+          "kind": "text",
+          "required": true,
+          "maxChars": 20,
+          "box": {
+            "x": 0.6,
+            "y": 0.35,
+            "w": 12.1,
+            "h": 0.95,
+            "fontSize": 28,
+            "bold": true,
+            "color": "white",
             "valign": "middle"
           }
         },
@@ -676,7 +953,7 @@
             "w": 11.7,
             "h": 5.1,
             "fontSize": 24,
-            "color": "text"
+            "color": "white"
           }
         }
       ]

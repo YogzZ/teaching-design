@@ -139,13 +139,36 @@ function postProcessPptxOmml(omml: string, szHundredths?: number, colorHex?: str
   return result;
 }
 
+/**
+ * mathml2omml decodes MathML XML entities (such as `&lt;`, `&gt;`, `&amp;`) when emitting `<m:t>` runs,
+ * producing invalid OOXML like `<m:t xml:space="preserve"><G</m:t>`. Re-escape `<m:t>` text bodies.
+ */
+function escapeOmmlTextNodes(omml: string): string {
+  return omml.replace(
+    /(<m:t(?:\s[^>]*)?>)([\s\S]*?)(<\/m:t>)/g,
+    (_full, open: string, body: string, close: string) =>
+      `${open}${body
+        .replace(/&(?!amp;|lt;|gt;|quot;|apos;|#\d+;|#x[0-9a-fA-F]+;)/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')}${close}`,
+  );
+}
+
+const MACRO_DEF_RE = /\\(?:g|e|x)?def(?![A-Za-z])|\\(?:re)?newcommand(?![A-Za-z])/;
+
 function renderRawOmml(latex: string): string | null {
   const trimmed = latex.trim();
-  if (!trimmed) return null;
+  if (!trimmed || MACRO_DEF_RE.test(trimmed)) return null;
   try {
-    const mathml = temml.renderToString(trimmed, { throwOnError: true, xml: true });
+    const mathml = temml.renderToString(trimmed, {
+      throwOnError: true,
+      xml: true,
+      trust: false,
+      macros: {},
+      maxExpand: 200,
+    });
     const cleaned = stripUnsupportedMathML(mathml);
-    return mml2omml(cleaned);
+    return escapeOmmlTextNodes(mml2omml(cleaned));
   } catch {
     return null;
   }

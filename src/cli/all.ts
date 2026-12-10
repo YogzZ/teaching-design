@@ -5,6 +5,7 @@ import { EXIT, type Io } from './io.ts';
 import {
   parseMaxAttempts,
   progress,
+  resolveImageProvider,
   resolveProvider,
   usageLine,
   usageLogPath,
@@ -14,7 +15,7 @@ import {
 export { DECK_PPTX_FILE, LESSON_PLAN_DOCX_FILE };
 
 const USAGE =
-  '用法：td all <lesson.yml> [-o, --out <目录>] [-m, --method <方法>] [-t, --template <模板>] [--max-attempts <n>] [--force]\n';
+  '用法：td all <lesson.yml> [-o, --out <目录>] [-m, --method <方法>] [-t, --template <模板>] [--max-attempts <n>] [--force] [--no-images]\n';
 
 function reportUsages(io: Io, usages: readonly [string, UsageTotal][]): void {
   if (usages.length === 0) return;
@@ -38,6 +39,7 @@ export async function runAll(args: string[], io: Io, deps: LlmDeps = {}): Promis
         template: { type: 'string', short: 't' },
         'max-attempts': { type: 'string' },
         force: { type: 'boolean', default: false },
+        'no-images': { type: 'boolean', default: false },
       },
       allowPositionals: true,
     });
@@ -64,7 +66,9 @@ export async function runAll(args: string[], io: Io, deps: LlmDeps = {}): Promis
     ...(parsed.values.template === undefined ? {} : { template: parsed.values.template }),
     ...(maxAttempts.value === undefined ? {} : { maxAttempts: maxAttempts.value }),
     force: parsed.values.force,
+    noImages: parsed.values['no-images'],
     getProvider: () => resolveProvider(deps, cwd),
+    getImageProvider: () => resolveImageProvider(deps, cwd),
     usageLogPath: usageLogPath(cwd),
     onLog: (msg) => {
       io.err(msg);

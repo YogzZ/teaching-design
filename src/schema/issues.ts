@@ -4,6 +4,8 @@ import { z } from 'zod';
 export interface Issue {
   path: string;
   message: string;
+  /** 可选错误分类标记（如 `pinyin-casing`），供局部重试策略区分错误类型。 */
+  code?: string;
 }
 
 export function formatIssues(issues: readonly Issue[], indent = ''): string {

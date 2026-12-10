@@ -18,6 +18,12 @@ import { addUsage, emptyTotal, type Usage, type UsageTotal } from './usage.ts';
 
 export const DEFAULT_MAX_ATTEMPTS = 3;
 
+export interface RetryPatchPlan {
+  userMessage: string;
+  jsonSchema?: { name: string; schema: Record<string, unknown> };
+  merge: (patchJson: unknown) => unknown;
+}
+
 export interface GenerateOptions<T> {
   provider: LlmProvider;
   /** 这一步的名字，用于文件名和报错，如 `lesson-plan`。只能含字母、数字、-、_。 */
@@ -30,6 +36,8 @@ export interface GenerateOptions<T> {
   parse?: (value: unknown) => ParseResult<T>;
   /** schema 通过之后的规则检查，返回空数组表示通过。 */
   check?: (value: T) => Issue[];
+  /** 可选：根据上一轮解析出的 JSON 与报错规划局部修正（patch）重试；返回 undefined 则退回全量重试。 */
+  planRetry?: (ctx: { lastJson: unknown; issues: Issue[] }) => RetryPatchPlan | undefined;
   /** 校验失败时最多生成几轮（含第一轮）。 */
   maxAttempts?: number;
   /** 每一轮的原始输出写到这里；不给就不写。 */
@@ -129,8 +137,16 @@ export function usageFromError(error: unknown): UsageTotal | undefined {
   return attempts && attempts.length > 0 ? totalUsage(attempts) : undefined;
 }
 
+type EvaluateResult<T> =
+  { ok: true; value: T; json: unknown } | { ok: false; issues: Issue[]; json?: unknown };
+
 /** 校验一轮输出，返回解析好的值或错误列表。 */
-function evaluate<T>(raw: string, truncated: boolean, options: GenerateOptions<T>): ParseResult<T> {
+function evaluate<T>(
+  raw: string,
+  truncated: boolean,
+  options: GenerateOptions<T>,
+  merge?: (patchJson: unknown) => unknown,
+): EvaluateResult<T> {
   if (raw.trim() === '') {
     return { ok: false, issues: [{ path: '(输出)', message: '输出为空' }] };
   }
@@ -142,17 +158,32 @@ function evaluate<T>(raw: string, truncated: boolean, options: GenerateOptions<T
       ],
     };
   }
-  const json = parseJsonResponse(raw);
-  if (json === undefined) {
+  const rawJson = parseJsonResponse(raw);
+  if (rawJson === undefined) {
     return {
       ok: false,
       issues: [{ path: '(输出)', message: '输出不是合法的 JSON，修复后仍无法解析' }],
     };
   }
-  const parsed = options.parse ? options.parse(json) : safeParseZh(options.schema, json);
-  if (!parsed.ok) return parsed;
+  const candidate = merge ? merge(rawJson) : rawJson;
+  if (candidate === undefined) {
+    return {
+      ok: false,
+      issues: [
+        {
+          path: '(输出)',
+          message:
+            '局部修正格式不正确，请严格返回 { "patches": [{ "index": 序号, "slide": {...} }] }',
+        },
+      ],
+    };
+  }
+  const parsed = options.parse ? options.parse(candidate) : safeParseZh(options.schema, candidate);
+  if (!parsed.ok) return { ok: false, issues: parsed.issues, json: candidate };
   const violations = options.check?.(parsed.value) ?? [];
-  return violations.length > 0 ? { ok: false, issues: violations } : parsed;
+  return violations.length > 0
+    ? { ok: false, issues: violations, json: candidate }
+    : { ok: true, value: parsed.value, json: candidate };
 }
 
 export async function generateStructured<T>(
@@ -164,7 +195,7 @@ export async function generateStructured<T>(
   if (!Number.isInteger(maxAttempts) || maxAttempts < 1) {
     throw new Error(`maxAttempts 必须是正整数，实际为 ${String(maxAttempts)}`);
   }
-  const jsonSchema = {
+  const baseJsonSchema = {
     name: label.replace(/-/g, '_'),
     schema: z.toJSONSchema(options.schema, { io: 'input' }) as Record<string, unknown>,
   };
@@ -175,13 +206,15 @@ export async function generateStructured<T>(
     { role: 'user', content: options.user },
   ];
   let messages = base;
+  let activeJsonSchema = baseJsonSchema;
+  let activeMerge: ((patchJson: unknown) => unknown) | undefined;
   const attempts: AttemptRecord[] = [];
 
   try {
     for (let attempt = 1; attempt <= maxAttempts; attempt++) {
       options.onEvent?.({ type: 'attempt', attempt, maxAttempts });
       const result = await withNetworkRetry(
-        () => provider.complete({ messages, jsonSchema, signal }),
+        () => provider.complete({ messages, jsonSchema: activeJsonSchema, signal }),
         {
           ...options.network,
           signal,
@@ -201,7 +234,7 @@ export async function generateStructured<T>(
         await writeFile(record.rawPath, result.text);
       }
 
-      const evaluated = evaluate(result.text, result.truncated === true, options);
+      const evaluated = evaluate(result.text, result.truncated === true, options, activeMerge);
       if (evaluated.ok) return { value: evaluated.value, attempts };
 
       record.issues = evaluated.issues;
@@ -213,15 +246,32 @@ export async function generateStructured<T>(
       }
       options.onEvent?.({ type: 'rejected', attempt, issues: evaluated.issues });
 
-      // 只带上最近一轮的输出和错误，避免对话随轮数增长。
-      messages = [
-        ...base,
-        { role: 'assistant', content: result.text },
-        {
-          role: 'user',
-          content: renderPrompt('retry-feedback', { issues: formatIssues(evaluated.issues) }),
-        },
-      ];
+      const retryPlan =
+        options.planRetry && evaluated.json !== undefined
+          ? options.planRetry({ lastJson: evaluated.json, issues: evaluated.issues })
+          : undefined;
+
+      if (retryPlan) {
+        messages = [...base, { role: 'user', content: retryPlan.userMessage }];
+        activeJsonSchema = retryPlan.jsonSchema ?? baseJsonSchema;
+        activeMerge = retryPlan.merge;
+      } else {
+        // 只带上最近一轮的输出和错误，避免对话随轮数增长。
+        const assistantContent =
+          evaluated.json !== undefined ? JSON.stringify(evaluated.json) : result.text;
+        messages = [
+          ...base,
+          ...(activeMerge && evaluated.json === undefined
+            ? []
+            : [{ role: 'assistant' as const, content: assistantContent }]),
+          {
+            role: 'user',
+            content: renderPrompt('retry-feedback', { issues: formatIssues(evaluated.issues) }),
+          },
+        ];
+        activeJsonSchema = baseJsonSchema;
+        activeMerge = undefined;
+      }
     }
 
     throw new GenerationFailedError(label, attempts, attemptsDir);
