@@ -78,7 +78,10 @@ afterEach(async () => {
   }
 });
 
-async function createTestHarness(opts?: { customProvider?: () => LlmProvider }) {
+async function createTestHarness(opts?: {
+  customProvider?: () => LlmProvider;
+  sseHeartbeatMs?: number;
+}) {
   const root = mkdtempSync(join(tmpdir(), 'td-web-e2e-'));
   const configDir = join(root, 'cfg');
   const workspaceDir = join(root, 'lessons');
@@ -93,6 +96,7 @@ async function createTestHarness(opts?: { customProvider?: () => LlmProvider }) 
     listen: false,
     configDir,
     appBundlePath: fakeBundlePath,
+    ...(opts?.sseHeartbeatMs !== undefined ? { sseHeartbeatMs: opts.sseHeartbeatMs } : {}),
     getProvider: (cfg) => {
       if (opts?.customProvider) return opts.customProvider();
       if (!cfg.llm.apiKey) loadLlmConfig(toLlmEnv(cfg));
@@ -260,12 +264,52 @@ describe('td web 本地服务端到端', () => {
     h.setResponses([JSON.stringify(planFixture), JSON.stringify(slidesFixture)]);
     const job1 = await h.reqJson('POST', '/api/jobs/run', { slug, action: 'all' });
     expect(job1.status).toBe(202);
-    const done1 = sseParseDone(
-      (await invoke(h.srv.handleRequest, 'GET', `/api/jobs/${job1.data.jobId as string}/events`))
-        .text,
-    );
+    const job1Sse = (
+      await invoke(h.srv.handleRequest, 'GET', `/api/jobs/${job1.data.jobId as string}/events`)
+    ).text;
+    const done1 = sseParseDone(job1Sse);
     expect(done1, JSON.stringify(done1)).toMatchObject({ ok: true });
     expect(h.getLlmCalls()).toBe(1);
+
+    // 验证里程碑日志、SSE 事件 id、断点续传（after / Last-Event-ID）与状态查询接口
+    expect(job1Sse).toContain('id: 0\n');
+    expect(job1Sse).toContain('Word 教案已导出');
+    expect(job1Sse).toContain('页计划已通过校验');
+    expect(job1Sse).toContain('PPT 已导出');
+
+    const jobStatus = await h.reqJson('GET', `/api/jobs/${job1.data.jobId as string}`);
+    expect(jobStatus.status).toBe(200);
+    expect(jobStatus.data).toMatchObject({
+      ok: true,
+      id: job1.data.jobId,
+      slug,
+      action: 'all',
+      done: true,
+    });
+    const eventCount = jobStatus.data.eventCount as number;
+    expect(eventCount).toBeGreaterThan(2);
+
+    const replayAfterRes = await invoke(
+      h.srv.handleRequest,
+      'GET',
+      `/api/jobs/${job1.data.jobId as string}/events?after=${String(eventCount - 2)}`,
+    );
+    expect(replayAfterRes.text).not.toContain('id: 0\n');
+    expect(replayAfterRes.text).toContain(`id: ${String(eventCount - 1)}\n`);
+    expect(sseParseDone(replayAfterRes.text)).toMatchObject({ ok: true });
+
+    const replayHeaderRes = await invoke(
+      h.srv.handleRequest,
+      'GET',
+      `/api/jobs/${job1.data.jobId as string}/events`,
+      { 'last-event-id': String(eventCount - 2) },
+    );
+    expect(replayHeaderRes.text).not.toContain('id: 0\n');
+    expect(replayHeaderRes.text).toContain(`id: ${String(eventCount - 1)}\n`);
+
+    const activeIdle = await h.reqJson('GET', '/api/jobs/active');
+    expect(activeIdle.status).toBe(200);
+    expect(activeIdle.data).toEqual({ ok: true, job: null });
 
     const docXml = strFromU8(
       unzipSync(readFileSync(done1.files.docx as string))['word/document.xml'] ?? new Uint8Array(),
@@ -398,8 +442,107 @@ describe('td web 本地服务端到端', () => {
     const second = await h.reqJson('POST', '/api/jobs/run', { slug, action: 'all' });
     expect(second.status).toBe(409);
 
+    const activeRunning = await h.reqJson('GET', '/api/jobs/active');
+    expect(activeRunning.status).toBe(200);
+    expect(activeRunning.data).toMatchObject({
+      ok: true,
+      job: { id: first.data.jobId, slug, action: 'all', done: false },
+    });
+
     releaseProvider();
     await invoke(h.srv.handleRequest, 'GET', `/api/jobs/${first.data.jobId as string}/events`);
+  });
+
+  it('SSE 发送心跳且在任务结束或服务关闭时清理计时器', async () => {
+    let releaseProvider!: () => void;
+    const providerGate = new Promise<void>((r) => {
+      releaseProvider = r;
+    });
+    const planFixture = loadFixture('buoyancy.lesson-plan.json');
+    const slidesFixture = loadFixture('buoyancy.slides.json');
+    let callIdx = 0;
+
+    const h = await createTestHarness({
+      sseHeartbeatMs: 20,
+      customProvider: () => ({
+        id: 'fake-slow-hb',
+        complete: async () => {
+          callIdx += 1;
+          if (callIdx === 1) await providerGate;
+          return {
+            text: JSON.stringify(callIdx === 1 ? planFixture : slidesFixture),
+          };
+        },
+      }),
+    });
+
+    await h.reqJson('PUT', '/api/config', { workspaceDir: h.workspaceDir });
+    const saved = await h.reqJson('POST', '/api/lessons/save', {
+      title: '浮力',
+      stage: '初中',
+      grade: '八年级',
+      subject: '物理',
+      durationMinutes: 45,
+      method: 'core-literacy',
+      textbook: '人教版八年级下册 第十章第1节',
+      pastedMaterial: '浸在液体中的物体受到向上的力叫做浮力。',
+    });
+    const slug = saved.data.lesson.slug as string;
+
+    const runRes = await h.reqJson('POST', '/api/jobs/run', {
+      slug,
+      action: 'all',
+      noImages: true,
+    });
+    expect(runRes.status).toBe(202);
+    const jobId = runRes.data.jobId as string;
+
+    const ssePromise = invoke(h.srv.handleRequest, 'GET', `/api/jobs/${jobId}/events`);
+    await new Promise((r) => setTimeout(r, 70));
+    releaseProvider();
+
+    const sseRes = await ssePromise;
+    expect(sseRes.status).toBe(200);
+    expect(sseRes.text).toContain(': ping\n\n');
+    expect(sseParseDone(sseRes.text)).toMatchObject({ ok: true });
+
+    // 另一路未结束的 SSE 在服务关闭时也会立即释放并结束响应
+    let releaseSecond!: () => void;
+    const secondGate = new Promise<void>((r) => {
+      releaseSecond = r;
+    });
+    const h2 = await createTestHarness({
+      sseHeartbeatMs: 20,
+      customProvider: () => ({
+        id: 'fake-slow-close',
+        complete: async () => {
+          await secondGate;
+          return { text: JSON.stringify(planFixture) };
+        },
+      }),
+    });
+    await h2.reqJson('PUT', '/api/config', { workspaceDir: h2.workspaceDir });
+    const saved2 = await h2.reqJson('POST', '/api/lessons/save', {
+      title: '关闭清理测试',
+      stage: '初中',
+      grade: '八年级',
+      subject: '物理',
+    });
+    const run2 = await h2.reqJson('POST', '/api/jobs/run', {
+      slug: saved2.data.lesson.slug as string,
+      action: 'all',
+      noImages: true,
+    });
+    const ssePromise2 = invoke(
+      h2.srv.handleRequest,
+      'GET',
+      `/api/jobs/${run2.data.jobId as string}/events`,
+    );
+    await new Promise((r) => setTimeout(r, 50));
+    await h2.srv.close();
+    const sseRes2 = await ssePromise2;
+    expect(sseRes2.text).toContain(': ping\n\n');
+    releaseSecond();
   });
 
   it('runWebCommand 绑定 127.0.0.1 真实监听、写出 runtime.json 并复用运行中实例', async () => {

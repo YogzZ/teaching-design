@@ -54,7 +54,7 @@ function renderInfo(input: LessonInput): string {
     ['年级', input.grade],
     ['学科', input.subject],
     ['课时长度', `${String(input.durationMinutes)} 分钟`],
-    ['教材版本', input.textbook ?? '未提供'],
+    ['教材版本', input.textbook ?? '未提供（输出 JSON 时省略 meta.textbook）'],
     ...renderLanguageInfo(input.language),
     ['学情备注', input.learners],
   ];

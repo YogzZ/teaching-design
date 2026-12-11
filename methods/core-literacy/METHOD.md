@@ -8,7 +8,7 @@ references:
   bySubject:
     subjects/science.md: [物理, 化学, 生物, 科学]
     subjects/mathematics.md: [数学]
-    subjects/languages.md: [语文, 英语, 日语, 俄语, 外语, 国际中文, 汉语]
+    subjects/languages.md: [语文, 英语, 日语, 俄语, 外语, 中文, 国际中文, 汉语]
     subjects/humanities.md: [历史, 地理, 道德与法治, 道德, 政治, 思想政治]
 ---
 

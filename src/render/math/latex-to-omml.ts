@@ -332,18 +332,30 @@ export function stripMathMarkup(text: string): string {
   return replaceMathWithReadable(text);
 }
 
+const BROKEN_NEWLINE_LATEX_RE =
+  /\$([^$\n]*)\n(eq|u|abla|ot|otin|rightarrow|ewline|atural|ormalsize)(?![A-Za-z])([^$\n]*)\$/g;
+
 /**
  * Detect ASCII control characters inside `$...$` math segments caused by missing double-backslashes
- * in JSON (e.g. `\frac` parsed as `\f`, `\text`/`\times` as `\t`, `\rho`/`\right` as `\r`, `\bar`/`\beta` as `\b`).
+ * in JSON (e.g. `\frac` parsed as `\f`, `\text`/`\times` as `\t`, `\rho`/`\right` as `\r`, `\bar`/`\beta` as `\b`,
+ * `\neq`/`\nu`/`\nabla` as `\n`).
  */
 export function findBrokenLatexControlChars(text: string): string[] {
   const hits: string[] = [];
   for (const seg of splitInlineMath(text)) {
-    if (seg.kind !== 'math') continue;
-    if (hasBrokenControlChar(seg.latex)) {
-      const escaped = escapeBrokenControlChars(seg.raw);
+    if (seg.kind === 'math') {
+      if (hasBrokenControlChar(seg.latex)) {
+        const escaped = escapeBrokenControlChars(seg.raw);
+        hits.push(
+          `公式 "${escaped}" 含损坏的控制字符（疑似 JSON 字符串中 LaTeX 反斜杠未双写，如 \\\\frac / \\\\text / \\\\rho / \\\\times）`,
+        );
+      }
+      continue;
+    }
+    for (const match of seg.value.matchAll(BROKEN_NEWLINE_LATEX_RE)) {
+      const escaped = match[0].replace(/\n/g, '\\n');
       hits.push(
-        `公式 "${escaped}" 含损坏的控制字符（疑似 JSON 字符串中 LaTeX 反斜杠未双写，如 \\\\frac / \\\\text / \\\\rho / \\\\times）`,
+        `公式 "${escaped}" 含损坏的控制字符（疑似 JSON 字符串中 LaTeX 反斜杠未双写，如 \\\\frac / \\\\text / \\\\rho / \\\\times / \\\\neq）`,
       );
     }
   }

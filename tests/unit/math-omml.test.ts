@@ -132,6 +132,11 @@ describe('readable text & broken control-char detection', () => {
     expect(findBrokenLatexControlChars('公式 $v = \frac{s}{t}$')).toHaveLength(1);
     expect(findBrokenLatexControlChars('公式 $F = \rho g V$')).toHaveLength(1);
     expect(findBrokenLatexControlChars('公式 $\times 2$')).toHaveLength(1);
+    expect(findBrokenLatexControlChars('条件 $x \neq 0$')).toHaveLength(1);
+    expect(findBrokenLatexControlChars('频率 $c = \\lambda \nu$')).toHaveLength(1);
+    expect(findBrokenLatexControlChars('梯度 $\nabla f$')).toHaveLength(1);
     expect(findBrokenLatexControlChars('公式 $v = \\frac{s}{t}$')).toEqual([]);
+    expect(findBrokenLatexControlChars('条件 $x \\neq 0$')).toEqual([]);
+    expect(findBrokenLatexControlChars('第一行：$a = 1$\n第二行：$b = 2$')).toEqual([]);
   });
 });

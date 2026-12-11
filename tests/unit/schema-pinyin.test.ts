@@ -3,9 +3,11 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import {
+  collectContextualProperNouns,
   findCapitalizedPinyin,
   formatPinyinCasingMessage,
   isChineseOrPinyinLesson,
+  isProperNounVocabRow,
 } from '../../src/schema/pinyin.ts';
 
 const ROOT_DIR = fileURLToPath(new URL('../../', import.meta.url));
@@ -173,5 +175,86 @@ describe('pinyin casing detector', () => {
         { lessonPlan: '中文', slides: '英文', notes: '英文' },
       ),
     ).toBe(false);
+  });
+
+  it('覆盖 yi 音节、姓氏+小写称谓、逗号后句中人名与词表/跨框专有名词豁免', () => {
+    // 1. yi 音节支持双字名，同时仍拦截大写普通词
+    for (const allowed of [
+      '王天一（Wáng Tiānyī）',
+      '李天一（Lǐ Tiānyī）',
+      '王一飞（Wáng Yīfēi）',
+    ]) {
+      expect(findCapitalizedPinyin(allowed), allowed).toEqual([]);
+    }
+    expect(findCapitalizedPinyin('一起（Yìqǐ）')).toEqual([{ token: 'Yìqǐ', suggested: 'yìqǐ' }]);
+    expect(findCapitalizedPinyin('一定（Yīdìng）')).toEqual([
+      { token: 'Yīdìng', suggested: 'yīdìng' },
+    ]);
+
+    // 2. GB/T 16159 §6.1.3：姓氏 + 小写称谓放行，普通姓氏词如「Mǎ shàng」仍拦截
+    expect(findCapitalizedPinyin('王老师，你好！（Wáng lǎoshī, nǐ hǎo!）')).toEqual([]);
+    expect(findCapitalizedPinyin('李先生（Lǐ xiānsheng）')).toEqual([]);
+    expect(findCapitalizedPinyin('马上（Mǎ shàng）')).toEqual([{ token: 'Mǎ', suggested: 'mǎ' }]);
+
+    // 3. 句中逗号后的称呼/人名放行；但逗号后的代词与句末后的大写普通词仍拦截
+    expect(findCapitalizedPinyin('你好，小语！（nǐ hǎo, Xiǎoyǔ!）')).toEqual([]);
+    expect(findCapitalizedPinyin('你好，天一！（nǐ hǎo, Tiānyī!）')).toEqual([]);
+    expect(findCapitalizedPinyin('你好，我叫……（nǐ hǎo, Wǒ jiào...）')).toEqual([
+      { token: 'Wǒ', suggested: 'wǒ' },
+    ]);
+    expect(findCapitalizedPinyin('老师，您好！（lǎoshī, Nín hǎo!）')).toEqual([
+      { token: 'Nín', suggested: 'nín' },
+    ]);
+    expect(findCapitalizedPinyin('你好！我叫……（nǐ hǎo! Wǒ jiào...）')).toEqual([
+      { token: 'Wǒ', suggested: 'wǒ' },
+    ]);
+
+    // 4. 词表专有名词行识别（精准区分姓氏词条与普通词）
+    expect(isProperNounVocabRow({ term: '王', reading: 'Wáng', gloss: '一个姓氏' })).toBe(true);
+    expect(isProperNounVocabRow({ term: '王', reading: 'Wáng', gloss: 'a family name' })).toBe(
+      true,
+    );
+    expect(isProperNounVocabRow({ term: '姓', reading: 'Xìng', gloss: '家族名；姓氏' })).toBe(
+      false,
+    );
+    expect(
+      isProperNounVocabRow({ term: '名字', reading: 'Míngzi', gloss: "a person's name" }),
+    ).toBe(false);
+    expect(isProperNounVocabRow({ term: '王', reading: 'Wáng', gloss: '国王' })).toBe(false);
+    expect(isProperNounVocabRow({ term: '画画', reading: 'Huàhuà', gloss: '用笔画图' })).toBe(
+      false,
+    );
+
+    // 5. 同课件上下文收集的专有名词可豁免分拆的 SVG 文本标签，同时仍拦截 SVG 里的普通大写拼音
+    const extraProperNouns = collectContextualProperNouns([
+      { text: 'Two badges: 王天一 (Wáng Tiānyī) and 李天一 (Lǐ Tiānyī)', forcePinyinContext: true },
+    ]);
+    const badgeSvg =
+      '<svg viewBox="0 0 960 540"><text>王</text><text>Wáng</text><text>天一</text><text>Tiānyī</text><text>李</text><text>Lǐ</text><text>天一</text><text>Tiānyī</text></svg>';
+    expect(findCapitalizedPinyin(badgeSvg, { isSvg: true, extraProperNouns })).toEqual([]);
+    const badSvg = '<svg viewBox="0 0 960 540"><text>Wǒ xiǎng…</text></svg>';
+    expect(
+      findCapitalizedPinyin(badSvg, { isSvg: true, forcePinyinContext: true, extraProperNouns }),
+    ).toEqual([{ token: 'Wǒ', suggested: 'wǒ' }]);
+
+    // 6. 英文单引号包裹的大写拼音仍需检出；省会城市放行；英文学科名也判定为中文语境
+    expect(
+      findCapitalizedPinyin("Say 'Wǒ' or 'Àihào' in Chinese", { forcePinyinContext: true }),
+    ).toEqual([
+      { token: 'Wǒ', suggested: 'wǒ' },
+      { token: 'Àihào', suggested: 'àihào' },
+    ]);
+    expect(
+      findCapitalizedPinyin('长沙（Chángshā）、沈阳（Shěnyáng）、乌鲁木齐（Wūlǔmùqí）'),
+    ).toEqual([]);
+    for (const subject of ['Chinese', 'Mandarin', 'HSK 1']) {
+      expect(
+        isChineseOrPinyinLesson(
+          { subject },
+          { lessonPlan: 'English', slides: 'English', notes: 'English' },
+        ),
+        subject,
+      ).toBe(true);
+    }
   });
 });

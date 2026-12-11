@@ -52,6 +52,7 @@ export interface WebServerOptions {
   listen?: boolean;
   configDir?: string;
   appBundlePath?: string;
+  sseHeartbeatMs?: number;
   getProvider?: (config: AppConfig) => LlmProvider;
   getImageProvider?: (config: AppConfig) => ImageProvider | undefined;
   testConnection?: (config: AppConfig) => Promise<string>;
@@ -77,9 +78,12 @@ interface JobEvent {
 
 interface JobState {
   id: string;
+  slug: string;
+  action: JobAction;
   done: boolean;
+  doneData?: unknown;
   events: JobEvent[];
-  listeners: Set<(ev: JobEvent) => void>;
+  listeners: Set<(ev: JobEvent, index: number) => void>;
 }
 
 const ConfigPatchSchema = z.object({
@@ -211,8 +215,10 @@ async function defaultTestConnection(config: AppConfig): Promise<string> {
 
 export async function startWebServer(options: WebServerOptions = {}): Promise<RunningWebServer> {
   const configDir = options.configDir ?? defaultConfigDir();
+  const sseHeartbeatMs = options.sseHeartbeatMs ?? 15_000;
   const csrfToken = randomBytes(24).toString('hex');
   const jobs = new Map<string, JobState>();
+  const sseCleanups = new Set<() => void>();
   let activeJobId: string | undefined;
 
   const getProvider =
@@ -231,9 +237,13 @@ export async function startWebServer(options: WebServerOptions = {}): Promise<Ru
   const onUninstallApp = options.onUninstallApp ?? defaultUninstallApp;
 
   const emitJob = (job: JobState, ev: JobEvent): void => {
+    const index = job.events.length;
     job.events.push(ev);
-    if (ev.type === 'done') job.done = true;
-    for (const listener of job.listeners) listener(ev);
+    if (ev.type === 'done') {
+      job.done = true;
+      job.doneData = ev.data;
+    }
+    for (const listener of job.listeners) listener(ev, index);
   };
 
   async function renderAndAuditPptx(
@@ -500,8 +510,12 @@ export async function startWebServer(options: WebServerOptions = {}): Promise<Ru
       }
     });
   });
+  server.requestTimeout = 0;
 
   const closeServer = async (): Promise<void> => {
+    for (const cleanup of [...sseCleanups]) {
+      cleanup();
+    }
     await removeRuntimeInfo(configDir);
     await new Promise<void>((resolveClose) => {
       server.close(() => {
@@ -652,11 +666,49 @@ export async function startWebServer(options: WebServerOptions = {}): Promise<Ru
         return;
       }
       const jobId = randomBytes(8).toString('hex');
-      const job: JobState = { id: jobId, done: false, events: [], listeners: new Set() };
+      const job: JobState = {
+        id: jobId,
+        slug: parsed.data.slug,
+        action: parsed.data.action,
+        done: false,
+        events: [],
+        listeners: new Set(),
+      };
       jobs.set(jobId, job);
       activeJobId = jobId;
       void executeJob(job, parsed.data.slug, parsed.data.action, parsed.data.noImages);
       sendJson(res, 202, { ok: true, jobId });
+      return;
+    }
+
+    if (method === 'GET' && path === '/api/jobs/active') {
+      const active = activeJobId !== undefined ? jobs.get(activeJobId) : undefined;
+      sendJson(res, 200, {
+        ok: true,
+        job: active
+          ? { id: active.id, slug: active.slug, action: active.action, done: active.done }
+          : null,
+      });
+      return;
+    }
+
+    const jobStatusMatch = /^\/api\/jobs\/([a-f0-9]+)$/.exec(path);
+    if (method === 'GET' && jobStatusMatch) {
+      const jobId = jobStatusMatch[1] ?? '';
+      const job = jobs.get(jobId);
+      if (!job) {
+        sendJson(res, 404, { ok: false, error: '找不到对应任务' });
+        return;
+      }
+      sendJson(res, 200, {
+        ok: true,
+        id: job.id,
+        slug: job.slug,
+        action: job.action,
+        done: job.done,
+        eventCount: job.events.length,
+        ...(job.done ? { doneData: job.doneData } : {}),
+      });
       return;
     }
 
@@ -668,28 +720,66 @@ export async function startWebServer(options: WebServerOptions = {}): Promise<Ru
         sendJson(res, 404, { ok: false, error: '找不到对应任务' });
         return;
       }
+      const rawAfter = reqUrl.searchParams.get('after') ?? req.headers['last-event-id'];
+      const parsedAfter =
+        typeof rawAfter === 'string' && rawAfter.trim() !== '' ? Number(rawAfter) : -1;
+      const after = Number.isInteger(parsedAfter) && parsedAfter >= 0 ? parsedAfter : -1;
+
       res.writeHead(200, {
         'content-type': 'text/event-stream; charset=utf-8',
         'cache-control': 'no-cache',
         connection: 'keep-alive',
       });
-      const writeEvent = (ev: JobEvent) => {
-        res.write(`event: ${ev.type}\ndata: ${JSON.stringify(ev.data)}\n\n`);
+      if (typeof res.flushHeaders === 'function') {
+        res.flushHeaders();
+      }
+      const writeEvent = (ev: JobEvent, index: number) => {
+        res.write(`id: ${String(index)}\nevent: ${ev.type}\ndata: ${JSON.stringify(ev.data)}\n\n`);
       };
-      for (const past of job.events) writeEvent(past);
+      for (let i = after + 1; i < job.events.length; i++) {
+        const past = job.events[i];
+        if (past) writeEvent(past, i);
+      }
       if (job.done) {
         res.end();
         return;
       }
-      const listener = (ev: JobEvent) => {
-        writeEvent(ev);
-        if (ev.type === 'done') {
-          job.listeners.delete(listener);
+
+      let cleaned = false;
+      let heartbeatTimer: ReturnType<typeof setInterval> | undefined;
+      const cleanup = () => {
+        if (cleaned) return;
+        cleaned = true;
+        job.listeners.delete(listener);
+        sseCleanups.delete(cleanup);
+        if (heartbeatTimer !== undefined) {
+          clearInterval(heartbeatTimer);
+          heartbeatTimer = undefined;
+        }
+        if (!res.writableEnded) {
           res.end();
         }
       };
+      const listener = (ev: JobEvent, index: number) => {
+        writeEvent(ev, index);
+        if (ev.type === 'done') {
+          cleanup();
+        }
+      };
       job.listeners.add(listener);
-      req.on('close', () => job.listeners.delete(listener));
+      sseCleanups.add(cleanup);
+      if (sseHeartbeatMs > 0) {
+        heartbeatTimer = setInterval(() => {
+          if (cleaned || res.writableEnded) {
+            cleanup();
+            return;
+          }
+          res.write(': ping\n\n');
+        }, sseHeartbeatMs);
+        heartbeatTimer.unref();
+      }
+      req.on('close', cleanup);
+      res.on('close', cleanup);
       return;
     }
 

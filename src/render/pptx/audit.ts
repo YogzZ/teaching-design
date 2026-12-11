@@ -1,5 +1,9 @@
 import { unzipSync } from 'fflate';
-import { findCapitalizedPinyin, formatPinyinCasingMessage } from '../../schema/pinyin.ts';
+import {
+  collectContextualProperNouns,
+  findCapitalizedPinyin,
+  formatPinyinCasingMessage,
+} from '../../schema/pinyin.ts';
 
 /**
  * PPTX 生成后结构与内容静态审计（无需外部 GUI/LibreOffice 依赖）。
@@ -70,6 +74,13 @@ export function auditPptxBuffer(buffer: Buffer): PptxAuditIssue[] {
     });
   }
 
+  const collectedPinyinParagraphs: {
+    part: string;
+    labelPrefix: string;
+    paragraphs: string[];
+    hasHan: boolean;
+  }[] = [];
+
   for (const [name, data] of Object.entries(files)) {
     if (!name.endsWith('.xml')) continue;
     const xml = decoder.decode(data);
@@ -112,28 +123,42 @@ export function auditPptxBuffer(buffer: Buffer): PptxAuditIssue[] {
       }
       const paragraphs = extractParagraphTextsWithoutFallback(xml);
       const pageHasHan = /[\u4e00-\u9fff]/.test(paragraphs.join('\n'));
-      for (const para of paragraphs) {
-        const pinyinHits = findCapitalizedPinyin(para, { forcePinyinContext: pageHasHan });
-        if (pinyinHits.length > 0) {
-          issues.push({
-            part: name,
-            message: `页面${formatPinyinCasingMessage(pinyinHits)}`,
-          });
-        }
-      }
+      collectedPinyinParagraphs.push({
+        part: name,
+        labelPrefix: '页面',
+        paragraphs,
+        hasHan: pageHasHan,
+      });
     }
 
     if (/^ppt\/notesSlides\/notesSlide\d+\.xml$/.test(name)) {
       const paragraphs = extractParagraphTextsWithoutFallback(xml);
       const notesHasHan = /[\u4e00-\u9fff]/.test(paragraphs.join('\n'));
-      for (const para of paragraphs) {
-        const pinyinHits = findCapitalizedPinyin(para, { forcePinyinContext: notesHasHan });
-        if (pinyinHits.length > 0) {
-          issues.push({
-            part: name,
-            message: `讲稿备注${formatPinyinCasingMessage(pinyinHits)}`,
-          });
-        }
+      collectedPinyinParagraphs.push({
+        part: name,
+        labelPrefix: '讲稿备注',
+        paragraphs,
+        hasHan: notesHasHan,
+      });
+    }
+  }
+
+  const extraProperNouns = collectContextualProperNouns(
+    collectedPinyinParagraphs.flatMap((item) =>
+      item.paragraphs.map((para) => ({ text: para, forcePinyinContext: item.hasHan })),
+    ),
+  );
+  for (const item of collectedPinyinParagraphs) {
+    for (const para of item.paragraphs) {
+      const pinyinHits = findCapitalizedPinyin(para, {
+        forcePinyinContext: item.hasHan,
+        extraProperNouns,
+      });
+      if (pinyinHits.length > 0) {
+        issues.push({
+          part: item.part,
+          message: `${item.labelPrefix}${formatPinyinCasingMessage(pinyinHits)}`,
+        });
       }
     }
   }

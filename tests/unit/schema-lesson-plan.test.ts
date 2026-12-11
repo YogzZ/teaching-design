@@ -195,5 +195,22 @@ describe('LessonPlan schema', () => {
     good.teachingContent.vocabulary[1].reading = 'huàhuà';
     good.teachingContent.grammar[0].examples[1] = '我想画画。（wǒ xiǎng huà huà.）';
     expect(parseLessonPlan(good).ok).toBe(true);
+
+    // 姓氏生词（gloss 明确为姓氏/family name）允许首字母大写，同时仍拦截普通大写拼音
+    const surnamePlan = structuredClone(good);
+    surnamePlan.teachingContent.vocabulary.push({
+      term: '王',
+      reading: 'Wáng',
+      gloss: '一个姓氏',
+    });
+    expect(parseLessonPlan(surnamePlan).ok).toBe(true);
+    surnamePlan.teachingContent.vocabulary.push({
+      term: '画画',
+      reading: 'Huàhuà',
+      gloss: '用笔画图',
+    });
+    expect(issuesOf(surnamePlan).map((i) => i.path)).toEqual([
+      'teachingContent.vocabulary[4].reading',
+    ]);
   });
 });

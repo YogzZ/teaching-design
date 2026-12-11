@@ -4,8 +4,11 @@ import { findBrokenLatexControlChars } from '../render/math/latex-to-omml.ts';
 import { safeParseZh, withoutNulls, type Issue, type ParseResult } from './issues.ts';
 import { isSafeRelativeAssetPath } from './path.ts';
 import {
+  collectContextualProperNouns,
+  extractVocabReadingTokens,
   findCapitalizedPinyin,
   formatPinyinCasingMessage,
+  isProperNounVocabRow,
   PINYIN_CASING_ISSUE_CODE,
 } from './pinyin.ts';
 import {
@@ -147,7 +150,7 @@ function slotSchema(slot: Slot, compact = false): z.ZodType {
     case 'image': {
       const caption = desc(
         nonEmpty,
-        `${slot.label}的简短中文说明（用于无障碍文本与降级占位），最多 ${String(slot.maxCaptionChars)} 字`,
+        `${slot.label}的简短说明（用于无障碍文本与降级占位），最多 ${String(slot.maxCaptionChars)} 字`,
       );
       const ratioHint = slot.preferredAspectRatio ? `，推荐 "${slot.preferredAspectRatio}"` : '';
       const overrideSrc = desc(nonEmpty.optional(), '可选：老师手填本地图片路径以覆盖');
@@ -378,6 +381,85 @@ export function checkSlides(
     });
   }
 
+  const defaultPinyinContext = options?.pinyinContext === true;
+  const collectedForContext: { text: string; isSvg?: boolean; forcePinyinContext: boolean }[] = [];
+  const extraProperNouns = new Set<string>();
+  for (const slide of slides) {
+    if (typeof slide.notes === 'string') {
+      collectedForContext.push({ text: slide.notes, forcePinyinContext: defaultPinyinContext });
+    }
+    const layout = layouts.get(slide.layout);
+    if (!layout) continue;
+    for (const slot of layout.slots) {
+      const value = slide.slots[slot.id];
+      if (value === undefined) continue;
+      if (slot.kind === 'text' && typeof value === 'string') {
+        if (!slot.preserveIndent) {
+          collectedForContext.push({ text: value, forcePinyinContext: defaultPinyinContext });
+        }
+      } else if (slot.kind === 'list' && Array.isArray(value)) {
+        for (const item of value) {
+          if (typeof item === 'string') {
+            collectedForContext.push({ text: item, forcePinyinContext: defaultPinyinContext });
+          }
+        }
+      } else if (slot.kind === 'table' && Array.isArray(value)) {
+        for (const row of value) {
+          const rowObj: unknown = row;
+          if (typeof rowObj !== 'object' || rowObj === null) continue;
+          const record = rowObj as Record<string, unknown>;
+          const properNounRow = isProperNounVocabRow(record);
+          if (properNounRow && typeof record.reading === 'string') {
+            for (const tok of extractVocabReadingTokens(record.reading)) {
+              extraProperNouns.add(tok);
+            }
+          }
+          for (const c of slot.columns) {
+            const cell = record[c.id];
+            if (typeof cell !== 'string') continue;
+            if (c.id === 'reading' && properNounRow) continue;
+            const forceCtx =
+              c.id === 'reading' && typeof record.term === 'string'
+                ? /[\u4e00-\u9fff]/.test(record.term)
+                : defaultPinyinContext;
+            collectedForContext.push({ text: cell, forcePinyinContext: forceCtx });
+          }
+        }
+      } else if (slot.kind === 'image' && isImageSlotValue(value)) {
+        if (typeof value.caption === 'string') {
+          collectedForContext.push({
+            text: value.caption,
+            forcePinyinContext: defaultPinyinContext,
+          });
+        }
+        if (value.kind === 'svg' && typeof value.svg === 'string') {
+          collectedForContext.push({
+            text: value.svg,
+            isSvg: true,
+            forcePinyinContext: defaultPinyinContext,
+          });
+        }
+      } else if (slot.kind === 'chart' && isChartSlotValue(value)) {
+        for (const cat of value.categories) {
+          if (typeof cat === 'string') {
+            collectedForContext.push({ text: cat, forcePinyinContext: defaultPinyinContext });
+          }
+        }
+        for (const series of value.series) {
+          if (typeof series.name === 'string') {
+            collectedForContext.push({
+              text: series.name,
+              forcePinyinContext: defaultPinyinContext,
+            });
+          }
+        }
+      }
+    }
+  }
+  for (const token of collectContextualProperNouns(collectedForContext)) {
+    extraProperNouns.add(token);
+  }
+
   let lastPhase = -1;
   let generatedImages = 0;
   slides.forEach((slide, i) => {
@@ -421,7 +503,8 @@ export function checkSlides(
     ) => {
       const hits = findCapitalizedPinyin(text, {
         ...(opts?.isSvg ? { isSvg: true } : {}),
-        forcePinyinContext: opts?.forcePinyinContext ?? options?.pinyinContext === true,
+        forcePinyinContext: opts?.forcePinyinContext ?? defaultPinyinContext,
+        extraProperNouns,
       });
       if (hits.length > 0) {
         issues.push({
@@ -507,22 +590,26 @@ export function checkSlides(
         value.forEach((row, j) => {
           const rowObj: unknown = row;
           if (typeof rowObj !== 'object' || rowObj === null) return;
+          const record = rowObj as Record<string, unknown>;
+          const properNounRow = isProperNounVocabRow(record);
           for (const c of slot.columns) {
-            const cell = (rowObj as Record<string, unknown>)[c.id];
+            const cell = record[c.id];
             if (typeof cell === 'string') {
               const cellPath = `${at}.slots.${slot.id}[${String(j)}].${c.id}`;
               over(cellPath, `${where}第 ${String(j + 1)} 行"${c.label}"`, cell, c.maxChars);
-              const rowTerm = (rowObj as Record<string, unknown>).term;
-              const cellPinyinOpts =
-                c.id === 'reading' && typeof rowTerm === 'string'
-                  ? { forcePinyinContext: /[\u4e00-\u9fff]/.test(rowTerm) }
-                  : undefined;
-              checkPinyin(
-                cellPath,
-                `${where}第 ${String(j + 1)} 行"${c.label}"`,
-                cell,
-                cellPinyinOpts,
-              );
+              if (!(c.id === 'reading' && properNounRow)) {
+                const rowTerm = record.term;
+                const cellPinyinOpts =
+                  c.id === 'reading' && typeof rowTerm === 'string'
+                    ? { forcePinyinContext: /[\u4e00-\u9fff]/.test(rowTerm) }
+                    : undefined;
+                checkPinyin(
+                  cellPath,
+                  `${where}第 ${String(j + 1)} 行"${c.label}"`,
+                  cell,
+                  cellPinyinOpts,
+                );
+              }
               if (/\r?\n/.test(cell)) {
                 issues.push({
                   path: cellPath,
@@ -537,6 +624,12 @@ export function checkSlides(
         if (typeof value.caption === 'string') {
           over(`${slotPath}.caption`, `${where}说明`, value.caption, slot.maxCaptionChars);
           checkPinyin(`${slotPath}.caption`, `${where}说明`, value.caption);
+          if (/\r?\n/.test(value.caption)) {
+            issues.push({
+              path: `${slotPath}.caption`,
+              message: `${where}说明不能包含换行符`,
+            });
+          }
         }
         if (typeof value.src === 'string') {
           const trimmedSrc = value.src.trim();

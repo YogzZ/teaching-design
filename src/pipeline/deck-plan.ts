@@ -20,7 +20,7 @@ import {
   type DeckPlan,
   type SlidePlan,
 } from '../schema/deck-plan.ts';
-import type { Layout, Slot, Template } from '../schema/layout.ts';
+import { boxLineInfo, type Layout, type Slot, type Template } from '../schema/layout.ts';
 import type { LessonPlan } from '../schema/lesson-plan.ts';
 import { sha256, updateRunRecord } from './run-record.ts';
 import { withUsageLog, type UsageLogContext } from './usage-log.ts';
@@ -39,8 +39,13 @@ function describeSlot(slot: Slot): string {
   const required = slot.required ? '必填' : '可选';
   const hint = slot.hint ? `：${slot.hint}` : '';
   switch (slot.kind) {
-    case 'text':
-      return `- \`${slot.id}\`（${slot.label}，文字，${required}，最多 ${String(slot.maxChars)} 字${slot.target === 'notes' ? '，不上屏，写进备注' : ''}）${hint}`;
+    case 'text': {
+      const multilineNote =
+        slot.multiline === true && slot.box
+          ? `，允许 \\n 换行，折行后最多 ${String(boxLineInfo(slot.box).lines)} 行`
+          : '';
+      return `- \`${slot.id}\`（${slot.label}，文字，${required}，最多 ${String(slot.maxChars)} 字${multilineNote}${slot.target === 'notes' ? '，不上屏，写进备注' : ''}）${hint}`;
+    }
     case 'list':
       return `- \`${slot.id}\`（${slot.label}，列表，${required}，${String(slot.minItems ?? 1)}–${String(slot.maxItems)} 条，每条最多 ${String(slot.maxItemChars)} 字）${hint}`;
     case 'table': {
@@ -55,7 +60,7 @@ function describeSlot(slot: Slot): string {
     case 'image':
       return `- \`${slot.id}\`（${slot.label}，图片，${required}，说明 caption 最多 ${String(slot.maxCaptionChars)} 字${slot.preferredAspectRatio ? `，推荐比例 ${slot.preferredAspectRatio}` : ''}）${hint}`;
     case 'chart':
-      return `- \`${slot.id}\`（${slot.label}，图表，${required}，最多 ${String(slot.maxCategories)} 个分类（每项最多 ${String(slot.maxCategoryChars)} 字）、${String(slot.maxSeries)} 个系列（系列名最多 ${String(slot.maxSeriesNameChars)} 字））${hint}`;
+      return `- \`${slot.id}\`（${slot.label}，图表，${required}，2–${String(slot.maxCategories)} 个分类（每项最多 ${String(slot.maxCategoryChars)} 字）、1–${String(slot.maxSeries)} 个系列（系列名最多 ${String(slot.maxSeriesNameChars)} 字））${hint}`;
   }
 }
 
@@ -304,10 +309,33 @@ export function planDeckSlidePatch(
       const altSlides: unknown = obj.slides;
       if (Array.isArray(altSlides)) {
         if (altSlides.length === sorted.length) {
-          const merged = [...slidesList];
-          sorted.forEach((targetIdx, k) => {
-            merged[targetIdx] = altSlides[k];
+          const indexedEntries = altSlides.map((item) => {
+            if (typeof item !== 'object' || item === null || Array.isArray(item)) return undefined;
+            const rec = item as Record<string, unknown>;
+            const idx = rec.index;
+            if (typeof idx !== 'number' || !Number.isInteger(idx) || !indices.has(idx)) {
+              return undefined;
+            }
+            const rest = { ...rec };
+            delete rest.index;
+            return { idx, slide: rest };
           });
+          const seenIdx = new Set<number>();
+          const allValidIndexed = indexedEntries.every((entry) => {
+            if (!entry || seenIdx.has(entry.idx)) return false;
+            seenIdx.add(entry.idx);
+            return true;
+          });
+          const merged = [...slidesList];
+          if (allValidIndexed) {
+            for (const entry of indexedEntries) {
+              if (entry) merged[entry.idx] = entry.slide;
+            }
+          } else {
+            sorted.forEach((targetIdx, k) => {
+              merged[targetIdx] = altSlides[k];
+            });
+          }
           return { slides: merged };
         }
         if (altSlides.length === slidesList.length) {

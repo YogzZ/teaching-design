@@ -2,9 +2,12 @@ import { z } from 'zod';
 import { findBrokenLatexControlChars } from '../render/math/latex-to-omml.ts';
 import { safeParseZh, withoutNulls, type ParseResult } from './issues.ts';
 import {
+  collectContextualProperNouns,
+  extractVocabReadingTokens,
   findCapitalizedPinyin,
   formatPinyinCasingMessage,
   isChineseOrPinyinLesson,
+  isProperNounVocabRow,
 } from './pinyin.ts';
 
 /**
@@ -243,21 +246,12 @@ export const LessonPlanSchema = z
 
 function checkPinyinCasingInLessonPlan(plan: LessonPlan, ctx: z.RefinementCtx): void {
   const lessonPinyinContext = isChineseOrPinyinLesson(plan.meta, plan.language);
-
-  const checkString = (text: string, path: (string | number)[], forcePinyinContext: boolean) => {
-    const hits = findCapitalizedPinyin(text, { forcePinyinContext });
-    if (hits.length > 0) {
-      ctx.addIssue({
-        code: 'custom',
-        path,
-        message: formatPinyinCasingMessage(hits),
-      });
-    }
-  };
+  const collected: { text: string; path: (string | number)[]; forcePinyinContext: boolean }[] = [];
+  const extraProperNouns = new Set<string>();
 
   const walk = (value: unknown, path: (string | number)[], forcePinyinContext: boolean): void => {
     if (typeof value === 'string') {
-      checkString(value, path, forcePinyinContext);
+      collected.push({ text: value, path, forcePinyinContext });
       return;
     }
     if (Array.isArray(value)) {
@@ -278,9 +272,16 @@ function checkPinyinCasingInLessonPlan(plan: LessonPlan, ctx: z.RefinementCtx): 
           entry.forEach((vocabItem: unknown, idx: number) => {
             if (typeof vocabItem !== 'object' || vocabItem === null) return;
             const vocabObj = vocabItem as Record<string, unknown>;
+            const properNounRow = isProperNounVocabRow(vocabObj);
+            if (properNounRow && typeof vocabObj.reading === 'string') {
+              for (const tok of extractVocabReadingTokens(vocabObj.reading)) {
+                extraProperNouns.add(tok);
+              }
+            }
             const termHasHan =
               typeof vocabObj.term === 'string' && /[\u4e00-\u9fff]/.test(vocabObj.term);
             for (const [vk, vv] of Object.entries(vocabObj)) {
+              if (vk === 'reading' && properNounRow) continue;
               const ctxFlag = vk === 'reading' ? termHasHan : forcePinyinContext;
               walk(vv, ['teachingContent', 'vocabulary', idx, vk], ctxFlag);
             }
@@ -293,6 +294,22 @@ function checkPinyinCasingInLessonPlan(plan: LessonPlan, ctx: z.RefinementCtx): 
   };
 
   walk(plan, [], lessonPinyinContext);
+  for (const token of collectContextualProperNouns(collected)) {
+    extraProperNouns.add(token);
+  }
+  for (const item of collected) {
+    const hits = findCapitalizedPinyin(item.text, {
+      forcePinyinContext: item.forcePinyinContext,
+      extraProperNouns,
+    });
+    if (hits.length > 0) {
+      ctx.addIssue({
+        code: 'custom',
+        path: item.path,
+        message: formatPinyinCasingMessage(hits),
+      });
+    }
+  }
 }
 
 function checkBrokenLatexInValue(

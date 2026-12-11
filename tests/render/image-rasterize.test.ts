@@ -21,6 +21,26 @@ describe('SVG 校验与栅格化', () => {
     expect(
       validateSvgMarkup('<svg viewBox="0 0 100 100"><image href="https://evil.test/x.png"/></svg>'),
     ).toContain('外部链接');
+    expect(
+      validateSvgMarkup(
+        '<svg viewBox="0 0 100 100"><image href="data:image/png;base64,AAA"/></svg>',
+      ),
+    ).toContain('外部链接');
+    expect(
+      validateSvgMarkup(
+        '<svg viewBox="0 0 100 100"><rect fill="url(data:image/svg+xml,AAA)"/></svg>',
+      ),
+    ).toContain('外部资源');
+
+    // 正文文本里的 "one = 1, only = 2" 与页内锚点 url(#arrow) 必须合法放行
+    expect(
+      validateSvgMarkup('<svg viewBox="0 0 100 100"><text>one = 1, only = 2</text></svg>'),
+    ).toBeUndefined();
+    expect(
+      validateSvgMarkup(
+        '<svg viewBox="0 0 100 100"><path marker-end="url(#arrow)" d="M0 0 L10 10"/></svg>',
+      ),
+    ).toBeUndefined();
   });
 
   it('将含中文标注的 SVG 栅格化为高清 PNG 并读出正确尺寸', async () => {

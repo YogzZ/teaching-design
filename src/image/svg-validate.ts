@@ -6,15 +6,17 @@ const VIEWBOX_RE = /\bviewBox\s*=\s*["']\s*([^"']+)\s*["']/i;
 
 const FORBIDDEN_SVG_PATTERNS: readonly [RegExp, string][] = [
   [/<script\b/i, 'SVG 不能包含 <script> 标签'],
-  [/\bon[a-z]+\s*=/i, 'SVG 不能包含事件属性（on*）'],
   [/<foreignObject\b/i, 'SVG 不能包含 <foreignObject> 标签'],
   [
-    /\b(?:xlink:)?href\s*=\s*["']\s*(?:https?:|file:|\/\/|javascript:)/i,
+    /\b(?:xlink:)?href\s*=\s*["']\s*(?:https?:|file:|data:|\/\/|javascript:)/i,
     'SVG 不能引用外部链接或脚本（href）',
   ],
-  [/url\(\s*["']?\s*(?:https?:|file:|\/\/)/i, 'SVG 不能引用外部资源（url()）'],
+  [/url\(\s*["']?\s*(?:https?:|file:|data:|\/\/)/i, 'SVG 不能引用外部资源（url()）'],
   [/@import\b/i, 'SVG 不能包含 @import'],
 ];
+
+const SVG_TAG_RE = /<[a-zA-Z][^>]*>/g;
+const SVG_EVENT_ATTR_RE = /\s+on[a-z]+\s*=/i;
 
 /**
  * 校验模型或手写的 SVG 矢量图是否合法且安全。
@@ -52,6 +54,11 @@ export function validateSvgMarkup(svg: string): string | undefined {
   }
   for (const [pattern, reason] of FORBIDDEN_SVG_PATTERNS) {
     if (pattern.test(trimmed)) return reason;
+  }
+  for (const tag of trimmed.matchAll(SVG_TAG_RE)) {
+    if (SVG_EVENT_ATTR_RE.test(tag[0])) {
+      return 'SVG 不能包含事件属性（on*）';
+    }
   }
   return undefined;
 }

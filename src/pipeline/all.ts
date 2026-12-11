@@ -371,6 +371,7 @@ export async function runLessonPipeline(
       throw new PipelineStopError(`导出 Word 失败：${(error as Error).message}`);
     }
     steps.push(`Word：已导出 ${show(docxPath)}`);
+    onLog?.(`Word 教案已导出：${show(docxPath)}\n`);
 
     // ② 页计划
     let deck: DeckPlan;
@@ -403,6 +404,7 @@ export async function runLessonPipeline(
       deck = result.deck;
       deckTemplate = template;
       steps.push(`页计划：已生成 ${show(deckPath)}（${String(deck.slides.length)} 页）`);
+      onLog?.(`页计划已通过校验（${String(deck.slides.length)} 页），正在导出 PPT……\n`);
     } else {
       ({ deck, template: deckTemplate } = await readDeckPlan(deckPath));
       if (deckDecision.action === 'reuse' && deckDecision.warn) {
@@ -458,6 +460,7 @@ export async function runLessonPipeline(
       throw new PipelineStopError(`导出 PPT 失败：${(error as Error).message}`);
     }
     steps.push(`PPT：已导出 ${show(pptxPath)}`);
+    onLog?.(`PPT 已导出：${show(pptxPath)}\n`);
 
     return { ok: true, outDir, plan, deck, steps, usages };
   } catch (error) {

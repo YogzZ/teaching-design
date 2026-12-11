@@ -736,109 +736,178 @@ export function renderAppHtml(csrfToken: string): string {
       }
     }
 
+    function renderJobDone(res) {
+      if (res.ok) {
+        showBanner('ok');
+        $('resultTitle').textContent = '已完成';
+        const stepsEl = $('resultSteps');
+        stepsEl.textContent = '';
+        for (const s of res.steps || []) {
+          const line = document.createElement('div');
+          line.textContent = '• ' + s;
+          stepsEl.appendChild(line);
+        }
+        const actionsEl = $('resultActions');
+        actionsEl.textContent = '';
+        if (res.files?.docx) {
+          const b = document.createElement('button');
+          b.type = 'button';
+          b.className = 'btn-primary btn-sm';
+          b.textContent = '打开 Word 教案 (.docx)';
+          b.onclick = () => openTarget(res.files.docx);
+          actionsEl.appendChild(b);
+        }
+        if (res.files?.pptx) {
+          const b = document.createElement('button');
+          b.type = 'button';
+          b.className = 'btn-primary btn-sm';
+          b.textContent = '打开配套 PPT (.pptx)';
+          b.onclick = () => openTarget(res.files.pptx);
+          actionsEl.appendChild(b);
+        }
+        if (res.outDir) {
+          const b = document.createElement('button');
+          b.type = 'button';
+          b.className = 'btn-secondary btn-sm';
+          b.textContent = '打开所在文件夹';
+          b.onclick = () => openTarget(res.outDir);
+          actionsEl.appendChild(b);
+        }
+      } else if (
+        res.errorCode === 'deck-conflict' ||
+        res.errorCode === 'lesson-conflict' ||
+        res.errorCode === 'missing-deck-record'
+      ) {
+        showBanner('conflict');
+        $('conflictMessage').textContent =
+          res.errorCode === 'lesson-conflict'
+            ? '你修改了课题信息，同时也修改过之前生成的教案。为避免覆盖你的修改，已暂停操作。请选择下一步：'
+            : '你修改过教案或课题，同时也手动改过 PPT 页计划。为避免覆盖你对 PPT 的调整，已暂停操作。请选择下一步：';
+        const act = $('conflictActions');
+        act.textContent = '';
+        const btnKeepPpt = document.createElement('button');
+        btnKeepPpt.type = 'button';
+        btnKeepPpt.className = 'btn-secondary btn-sm';
+        btnKeepPpt.textContent = '保留手改的 PPT，仅重新导出';
+        btnKeepPpt.onclick = () => runAction('pptx');
+        act.appendChild(btnKeepPpt);
+
+        if (res.errorCode !== 'lesson-conflict') {
+          const btnRegenDeck = document.createElement('button');
+          btnRegenDeck.type = 'button';
+          btnRegenDeck.className = 'btn-primary btn-sm';
+          btnRegenDeck.textContent = '按当前教案重新生成 PPT';
+          btnRegenDeck.onclick = () => runAction('deck-force');
+          act.appendChild(btnRegenDeck);
+        }
+
+        const btnForce = document.createElement('button');
+        btnForce.type = 'button';
+        btnForce.className = 'btn-danger btn-sm';
+        btnForce.textContent = '忽略冲突，全部重新生成';
+        btnForce.onclick = () => runAction('all-force');
+        act.appendChild(btnForce);
+      } else {
+        showBanner('err');
+        $('errorMessage').textContent = res.error || '生成失败';
+        const errAct = $('errorActions');
+        errAct.textContent = '';
+        if ((res.error || '').includes('配置') || (res.error || '').includes('密钥') || (res.error || '').includes('API')) {
+          const b = document.createElement('button');
+          b.type = 'button';
+          b.className = 'btn-secondary btn-sm';
+          b.textContent = '检查 API 设置';
+          b.onclick = openSettingsModal;
+          errAct.appendChild(b);
+        }
+      }
+    }
+
     function watchJob(jobId) {
       return new Promise((resolveJob) => {
-        const es = new EventSource('/api/jobs/' + encodeURIComponent(jobId) + '/events');
-        activeJobSource = es;
-        es.addEventListener('log', (ev) => {
-          const msg = JSON.parse(ev.data);
-          appendLog(msg.message);
-        });
-        es.addEventListener('done', (ev) => {
-          const res = JSON.parse(ev.data);
-          es.close();
-          activeJobSource = null;
-          if (res.ok) {
-            showBanner('ok');
-            $('resultTitle').textContent = '已完成';
-            const stepsEl = $('resultSteps');
-            stepsEl.textContent = '';
-            for (const s of res.steps || []) {
-              const line = document.createElement('div');
-              line.textContent = '• ' + s;
-              stepsEl.appendChild(line);
-            }
-            const actionsEl = $('resultActions');
-            actionsEl.textContent = '';
-            if (res.files?.docx) {
-              const b = document.createElement('button');
-              b.type = 'button';
-              b.className = 'btn-primary btn-sm';
-              b.textContent = '打开 Word 教案 (.docx)';
-              b.onclick = () => openTarget(res.files.docx);
-              actionsEl.appendChild(b);
-            }
-            if (res.files?.pptx) {
-              const b = document.createElement('button');
-              b.type = 'button';
-              b.className = 'btn-primary btn-sm';
-              b.textContent = '打开配套 PPT (.pptx)';
-              b.onclick = () => openTarget(res.files.pptx);
-              actionsEl.appendChild(b);
-            }
-            if (res.outDir) {
-              const b = document.createElement('button');
-              b.type = 'button';
-              b.className = 'btn-secondary btn-sm';
-              b.textContent = '打开所在文件夹';
-              b.onclick = () => openTarget(res.outDir);
-              actionsEl.appendChild(b);
-            }
-          } else if (
-            res.errorCode === 'deck-conflict' ||
-            res.errorCode === 'lesson-conflict' ||
-            res.errorCode === 'missing-deck-record'
-          ) {
-            showBanner('conflict');
-            $('conflictMessage').textContent =
-              res.errorCode === 'lesson-conflict'
-                ? '你修改了课题信息，同时也修改过之前生成的教案。为避免覆盖你的修改，已暂停操作。请选择下一步：'
-                : '你修改过教案或课题，同时也手动改过 PPT 页计划。为避免覆盖你对 PPT 的调整，已暂停操作。请选择下一步：';
-            const act = $('conflictActions');
-            act.textContent = '';
-            const btnKeepPpt = document.createElement('button');
-            btnKeepPpt.type = 'button';
-            btnKeepPpt.className = 'btn-secondary btn-sm';
-            btnKeepPpt.textContent = '保留手改的 PPT，仅重新导出';
-            btnKeepPpt.onclick = () => runAction('pptx');
-            act.appendChild(btnKeepPpt);
+        let lastEventId = -1;
+        let settled = false;
+        let retries = 0;
 
-            if (res.errorCode !== 'lesson-conflict') {
-              const btnRegenDeck = document.createElement('button');
-              btnRegenDeck.type = 'button';
-              btnRegenDeck.className = 'btn-primary btn-sm';
-              btnRegenDeck.textContent = '按当前教案重新生成 PPT';
-              btnRegenDeck.onclick = () => runAction('deck-force');
-              act.appendChild(btnRegenDeck);
-            }
+        function finish(res) {
+          if (settled) return;
+          settled = true;
+          renderJobDone(res);
+          resolveJob();
+        }
 
-            const btnForce = document.createElement('button');
-            btnForce.type = 'button';
-            btnForce.className = 'btn-danger btn-sm';
-            btnForce.textContent = '忽略冲突，全部重新生成';
-            btnForce.onclick = () => runAction('all-force');
-            act.appendChild(btnForce);
-          } else {
-            showBanner('err');
-            $('errorMessage').textContent = res.error || '生成失败';
-            const errAct = $('errorActions');
-            errAct.textContent = '';
-            if ((res.error || '').includes('配置') || (res.error || '').includes('密钥') || (res.error || '').includes('API')) {
-              const b = document.createElement('button');
-              b.type = 'button';
-              b.className = 'btn-secondary btn-sm';
-              b.textContent = '检查 API 设置';
-              b.onclick = openSettingsModal;
-              errAct.appendChild(b);
+        function failConnection() {
+          if (settled) return;
+          settled = true;
+          showBanner('err');
+          $('errorMessage').textContent =
+            '与本地服务的实时日志连接已中断，任务可能仍在后台执行或已完成，请刷新页面或打开本课文件夹查看。';
+          $('errorActions').textContent = '';
+          resolveJob();
+        }
+
+        function openStream() {
+          if (settled) return;
+          const query = lastEventId >= 0 ? '?after=' + encodeURIComponent(String(lastEventId)) : '';
+          const es = new EventSource('/api/jobs/' + encodeURIComponent(jobId) + '/events' + query);
+          activeJobSource = es;
+
+          es.addEventListener('log', (ev) => {
+            retries = 0;
+            const evId = Number(ev.lastEventId);
+            if (Number.isInteger(evId) && evId > lastEventId) {
+              lastEventId = evId;
             }
-          }
-          resolveJob();
-        });
-        es.onerror = () => {
-          es.close();
-          activeJobSource = null;
-          resolveJob();
-        };
+            const msg = JSON.parse(ev.data);
+            appendLog(msg.message);
+          });
+
+          es.addEventListener('done', (ev) => {
+            const evId = Number(ev.lastEventId);
+            if (Number.isInteger(evId) && evId > lastEventId) {
+              lastEventId = evId;
+            }
+            const res = JSON.parse(ev.data);
+            es.close();
+            if (activeJobSource === es) activeJobSource = null;
+            finish(res);
+          });
+
+          es.onerror = async () => {
+            es.close();
+            if (activeJobSource === es) activeJobSource = null;
+            if (settled) return;
+            try {
+              const { status, data } = await api('/api/jobs/' + encodeURIComponent(jobId));
+              if (status === 200 && data.ok) {
+                if (data.done) {
+                  if (typeof data.eventCount === 'number' && data.eventCount > lastEventId + 1 && retries < 2) {
+                    retries += 1;
+                    openStream();
+                    return;
+                  }
+                  if (data.doneData) {
+                    finish(data.doneData);
+                    return;
+                  }
+                } else if (retries < 6) {
+                  retries += 1;
+                  setTimeout(openStream, Math.min(1000 * retries, 5000));
+                  return;
+                }
+              }
+            } catch {
+              if (retries < 6) {
+                retries += 1;
+                setTimeout(openStream, Math.min(1000 * retries, 5000));
+                return;
+              }
+            }
+            failConnection();
+          };
+        }
+
+        openStream();
       });
     }
 
@@ -994,6 +1063,19 @@ export function renderAppHtml(csrfToken: string): string {
     await loadMethods();
     await loadConfig();
     await loadLessons();
+    const activeRes = await api('/api/jobs/active').catch(() => ({ data: { ok: false } }));
+    if (activeRes.data?.ok && activeRes.data.job) {
+      setBusy(true);
+      $('logBox').textContent = '';
+      showBanner('none');
+      appendLog('检测到正在进行的生成任务，已自动重连实时日志……');
+      try {
+        await watchJob(activeRes.data.job.id);
+      } finally {
+        setBusy(false);
+        await loadLessons();
+      }
+    }
   </script>
 </body>
 </html>`;

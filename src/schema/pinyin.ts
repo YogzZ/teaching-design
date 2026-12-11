@@ -19,6 +19,8 @@ export interface FindCapitalizedPinyinOptions {
   isSvg?: boolean;
   /** 已明确处于汉语/注音语境（如中文课、含拼音标注要求、或词表汉语词条读音列）。 */
   forcePinyinContext?: boolean;
+  /** 同一文档/课件上下文中已确认的专有名词（带调小写），如双字人名或生词表姓氏。 */
+  extraProperNouns?: ReadonlySet<string>;
 }
 
 const PINYIN_SYLLABLES = new Set<string>([
@@ -409,6 +411,7 @@ const PINYIN_SYLLABLES = new Set<string>([
   'suan',
   'sun',
   'song',
+  'yi',
   'ya',
   'yo',
   'ye',
@@ -543,6 +546,24 @@ const PROPER_NOUN_ALLOWLIST = new Set<string>([
   'ānhuī',
   'jiāngxī',
   'guìzhōu',
+  'shěnyáng',
+  'chángchūn',
+  'shíjiāzhuāng',
+  'tàiyuán',
+  'hūhéhàotè',
+  'zhèngzhōu',
+  'jǐnán',
+  'chángshā',
+  'héféi',
+  'nánchāng',
+  'fúzhōu',
+  'nánníng',
+  'hǎikǒu',
+  'guìyáng',
+  'lánzhōu',
+  'xīníng',
+  'yínchuān',
+  'wūlǔmùqí',
   // 山河地标
   'chángjiāng',
   'huánghé',
@@ -646,6 +667,14 @@ const PROPER_NOUN_ALLOWLIST = new Set<string>([
   'zhāngwěi',
   'chénjié',
   'lǐlín',
+  'xiǎoyǔ',
+  'xiǎopéng',
+  'xiǎofāng',
+  'xiǎoqiáng',
+  'xiǎolán',
+  'lǎowáng',
+  'lǎolǐ',
+  'lǎozhāng',
 ]);
 
 /** 常见中文姓氏（带调小写），用于识别「Wáng Míng」「Zhāng Lǎoshī」等双大写专有名词。 */
@@ -817,13 +846,65 @@ const CHINESE_SURNAMES = new Set<string>([
   'shàngguān',
 ]);
 
+/** GB/T 16159 §6.1.3：姓氏后紧跟的小写职务/称谓（如「Wáng lǎoshī」「Lǐ xiānsheng」）。 */
+const CHINESE_TITLE_AFTER_SURNAME = new Set<string>([
+  'lǎoshī',
+  'xiānsheng',
+  'nǚshì',
+  'xiǎojie',
+  'tóngxué',
+  'yīshēng',
+  'jīnglǐ',
+  'xiàozhǎng',
+  'jiàoshòu',
+  'shūshu',
+  'āyí',
+  'yéye',
+  'nǎinai',
+  'tàitai',
+  'shīfu',
+  'zhǔrèn',
+  'bùzhǎng',
+  'bóshì',
+  'gēge',
+  'jiějie',
+  'dìdi',
+  'mèimei',
+]);
+
 const HAN_CHAR_RE = /[\u4e00-\u9fff]/;
 const TONE_CHAR_RE = /[āáǎàēéěèīíǐìōóǒòūúǔùǖǘǚǜĀÁǍÀĒÉĚÈĪÍǏÌŌÓǑÒŪÚǓÙǕǗǙǛ]/;
 const DISTINCTIVE_PINYIN_TONE_RE = /[āǎēěīǐōǒūǔǖǘǚǜĀǍĒĚĪǏŌǑŪǓǕǗǙǛ]/;
 const UPPER_START_RE = /^[A-ZĀÁǍÀĒÉĚÈĪÍǏÌŌÓǑÒŪÚǓÙǕǗǙǛ]/;
 const PURE_PINYIN_TOKEN_RE = /^[A-Za-züÜāáǎàēéěèīíǐìōóǒòūúǔùǖǘǚǜĀÁǍÀĒÉĚÈĪÍǏÌŌÓǑÒŪÚǓÙǕǗǙǛ']+$/;
-const TOKEN_SCAN_RE = /[A-Za-z\u00C0-\u024F\u1E00-\u1EFF']+/g;
+const TOKEN_SCAN_RE =
+  /[A-Za-z\u00C0-\u024F\u1E00-\u1EFF]+(?:'[A-Za-z\u00C0-\u024F\u1E00-\u1EFF]+)*/g;
 const HORIZONTAL_JOINER_RE = /^[ \t-]+$/;
+const CLAUSE_JOINER_RE = /^[ \t]*[,，、;；][ \t]*$/;
+const NON_PROPER_AFTER_COMMA = new Set<string>([
+  'wǒ',
+  'nǐ',
+  'nín',
+  'tā',
+  'wǒmen',
+  'nǐmen',
+  'tāmen',
+  'zhè',
+  'nà',
+  'shénme',
+  'zěnme',
+  'wèishénme',
+  'yīnwèi',
+  'suǒyǐ',
+  'dànshì',
+  'rúguǒ',
+  'duìbuqǐ',
+  'méiguānxi',
+  'xièxie',
+  'zàijiàn',
+  'nǐhǎo',
+  'búkèqi',
+]);
 
 function stripTones(raw: string): string {
   let out = '';
@@ -966,31 +1047,34 @@ interface ScannedToken {
   end: number;
 }
 
-/**
- * 扫描文本中的违规大写拼音（支持 NFC/NFD，按 GB/T 16159 豁免专有名词）。
- */
-export function findCapitalizedPinyin(
+interface ScanPinyinResult {
+  hits: PinyinCasingHit[];
+  contextualProperNouns: Set<string>;
+}
+
+function scanPinyinTokens(
   text: string,
   options: FindCapitalizedPinyinOptions = {},
-): PinyinCasingHit[] {
+): ScanPinyinResult {
   const prepared = (options.isSvg ? extractSvgTextRuns(text) : stripInlineLatex(text)).normalize(
     'NFC',
   );
-  if (!prepared) return [];
+  if (!prepared) return { hits: [], contextualProperNouns: new Set() };
 
   const inContext =
     options.forcePinyinContext === true ||
     HAN_CHAR_RE.test(prepared) ||
     DISTINCTIVE_PINYIN_TONE_RE.test(prepared);
-  if (!inContext) return [];
+  if (!inContext) return { hits: [], contextualProperNouns: new Set() };
 
   const tokens: ScannedToken[] = [];
   for (const match of prepared.matchAll(TOKEN_SCAN_RE)) {
     tokens.push({ raw: match[0], start: match.index, end: match.index + match[0].length });
   }
-  if (tokens.length === 0) return [];
+  if (tokens.length === 0) return { hits: [], contextualProperNouns: new Set() };
 
   const hits: PinyinCasingHit[] = [];
+  const contextualProperNouns = new Set<string>();
   let prevState: 'none' | 'lowercase-pinyin' | 'exempt-proper-noun' = 'none';
   let skipNextAsSurnameGiven = false;
 
@@ -999,9 +1083,12 @@ export function findCapitalizedPinyin(
     if (!tok) continue;
     const prev = i > 0 ? tokens[i - 1] : undefined;
     const gap = prev ? prepared.slice(prev.end, tok.start) : '';
-    const joinedFromPrev = prev !== undefined && HORIZONTAL_JOINER_RE.test(gap);
-    if (!joinedFromPrev) {
+    const joinedHorizontal = prev !== undefined && HORIZONTAL_JOINER_RE.test(gap);
+    const joinedClause = prev !== undefined && CLAUSE_JOINER_RE.test(gap);
+    if (!joinedHorizontal && !joinedClause) {
       prevState = 'none';
+      skipNextAsSurnameGiven = false;
+    } else if (joinedClause) {
       skipNextAsSurnameGiven = false;
     }
 
@@ -1013,11 +1100,15 @@ export function findCapitalizedPinyin(
 
     if (isStrictCapitalizedPinyin(tok.raw)) {
       const lower = tok.raw.toLowerCase();
-      if (prevState === 'lowercase-pinyin' || prevState === 'exempt-proper-noun') {
+      if (
+        (prevState === 'lowercase-pinyin' || prevState === 'exempt-proper-noun') &&
+        (joinedHorizontal || (joinedClause && !NON_PROPER_AFTER_COMMA.has(lower)))
+      ) {
+        contextualProperNouns.add(lower);
         prevState = 'exempt-proper-noun';
         continue;
       }
-      if (PROPER_NOUN_ALLOWLIST.has(lower)) {
+      if (PROPER_NOUN_ALLOWLIST.has(lower) || options.extraProperNouns?.has(lower)) {
         prevState = 'exempt-proper-noun';
         continue;
       }
@@ -1025,12 +1116,20 @@ export function findCapitalizedPinyin(
       if (
         next &&
         HORIZONTAL_JOINER_RE.test(prepared.slice(tok.end, next.start)) &&
-        CHINESE_SURNAMES.has(lower) &&
-        isStrictCapitalizedPinyin(next.raw)
+        CHINESE_SURNAMES.has(lower)
       ) {
-        prevState = 'exempt-proper-noun';
-        skipNextAsSurnameGiven = true;
-        continue;
+        if (isStrictCapitalizedPinyin(next.raw)) {
+          contextualProperNouns.add(lower);
+          contextualProperNouns.add(next.raw.toLowerCase());
+          prevState = 'exempt-proper-noun';
+          skipNextAsSurnameGiven = true;
+          continue;
+        }
+        if (CHINESE_TITLE_AFTER_SURNAME.has(next.raw.toLowerCase())) {
+          contextualProperNouns.add(lower);
+          prevState = 'exempt-proper-noun';
+          continue;
+        }
       }
       hits.push({ token: tok.raw, suggested: lower });
       prevState = 'none';
@@ -1040,7 +1139,78 @@ export function findCapitalizedPinyin(
     prevState = isValidLowercasePinyin(tok.raw) ? 'lowercase-pinyin' : 'none';
   }
 
-  return hits;
+  return { hits, contextualProperNouns };
+}
+
+/**
+ * 扫描文本中的违规大写拼音（支持 NFC/NFD，按 GB/T 16159 豁免专有名词）。
+ */
+export function findCapitalizedPinyin(
+  text: string,
+  options: FindCapitalizedPinyinOptions = {},
+): PinyinCasingHit[] {
+  return scanPinyinTokens(text, options).hits;
+}
+
+/** 从同文档/课件的多段文本中收集已确认的专有名词（带调小写），供独立标签/SVG 框复核时豁免。 */
+export function collectContextualProperNouns(
+  entries: readonly { text: string; isSvg?: boolean; forcePinyinContext?: boolean }[],
+): Set<string> {
+  const collected = new Set<string>();
+  for (const entry of entries) {
+    const { contextualProperNouns } = scanPinyinTokens(entry.text, {
+      ...(entry.isSvg ? { isSvg: true } : {}),
+      ...(entry.forcePinyinContext !== undefined
+        ? { forcePinyinContext: entry.forcePinyinContext }
+        : {}),
+    });
+    for (const token of contextualProperNouns) {
+      collected.add(token);
+    }
+  }
+  return collected;
+}
+
+/** 从生词表/词卡的读音列中提取规范化小写拼音词条。 */
+export function extractVocabReadingTokens(reading: string): string[] {
+  return (reading.normalize('NFC').match(TOKEN_SCAN_RE) ?? []).map((t) => t.toLowerCase());
+}
+
+/** 判断生词表或词汇页的一行是否明确为专有名词/姓氏词条（如「王 / Wáng / 一个姓氏」）。 */
+export function isProperNounVocabRow(row: {
+  term?: unknown;
+  reading?: unknown;
+  gloss?: unknown;
+}): boolean {
+  if (
+    typeof row.term !== 'string' ||
+    typeof row.reading !== 'string' ||
+    typeof row.gloss !== 'string'
+  ) {
+    return false;
+  }
+  const term = row.term.trim();
+  const gloss = row.gloss.trim();
+  const readingLower = row.reading.trim().normalize('NFC').toLowerCase();
+  if (!term || !readingLower || !gloss) return false;
+
+  if (
+    CHINESE_SURNAMES.has(readingLower) &&
+    term !== '姓' &&
+    /(?:姓氏?|surname|family\s+name)/i.test(gloss)
+  ) {
+    return true;
+  }
+  if (
+    term !== '名字' &&
+    term !== '名' &&
+    /(?:人名|人物名?|专有名词|地名|国名|朝代名?|节日名?|proper\s+noun|given\s+name|character\s+name)/i.test(
+      gloss,
+    )
+  ) {
+    return true;
+  }
+  return false;
 }
 
 /** 格式化为简明、可执行的汉语拼音大小写错误提示（去重，最多列出前 6 项）。 */
@@ -1068,7 +1238,7 @@ export function isChineseOrPinyinLesson(
     terminology?: string | undefined;
   },
 ): boolean {
-  if (/中文|汉语|语文/.test(meta.subject)) return true;
+  if (/中文|汉语|语文|chinese|mandarin|\bhsk\b/i.test(meta.subject)) return true;
   const combined = [
     language.lessonPlan,
     language.slides,

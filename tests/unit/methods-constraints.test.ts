@@ -332,4 +332,17 @@ describe('5 套内置教学方法', () => {
     expect(poe.references.map((r) => r.file)).toEqual(['inquiry-lesson.md']);
     expect(poe.references[0]?.content).toContain('轻球与重球');
   });
+
+  it('forbiddenObjectiveWords 放行生物/实验复合名词「培养皿」「培养基」，仍拦截「培养科学思维」', () => {
+    const parsedCore = parseLessonPlan(loadFixture('buoyancy.lesson-plan.json'));
+    if (!parsedCore.ok) throw new Error('fixture');
+
+    const okPlan = structuredClone(parsedCore.value);
+    okPlan.objectives[0]!.statement = '能用显微镜观察并记录培养皿与培养基上的菌落变化';
+    expect(checkConstraints(okPlan, { forbiddenObjectiveWords: ['培养'] })).toEqual([]);
+
+    const badPlan = structuredClone(parsedCore.value);
+    badPlan.objectives[0]!.statement = '培养科学思维与实验能力';
+    expect(checkConstraints(badPlan, { forbiddenObjectiveWords: ['培养'] })).toHaveLength(1);
+  });
 });

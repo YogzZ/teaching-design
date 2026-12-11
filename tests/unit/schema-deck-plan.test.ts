@@ -971,4 +971,116 @@ describe('图表、大图版式、动态示例与学科主题预设', () => {
       }
     }
   });
+
+  it('对外汉语名牌 SVG 与对话中逗号后人名单轮即通过，同时仍拦截普通大写拼音', () => {
+    const raw = slides();
+    raw.slides.splice(
+      2,
+      0,
+      {
+        layout: 'passage',
+        phaseId: 'P1',
+        objectiveIds: ['O1'],
+        slots: {
+          title: 'Say hello',
+          body: '你好，小语！\nnǐ hǎo, Xiǎoyǔ!\n你好，天一！\nnǐ hǎo, Tiānyī!',
+        },
+        notes: 'Listen and repeat: 你好，小语！',
+      },
+      {
+        layout: 'full-image',
+        phaseId: 'P1',
+        objectiveIds: ['O1'],
+        slots: {
+          title: 'Which badge fits?',
+          image: {
+            kind: 'svg',
+            caption: 'Two badges: 王天一 (Wáng Tiānyī) and 李天一 (Lǐ Tiānyī)',
+            svg: '<svg viewBox="0 0 960 540"><text x="100" y="100">王</text><text x="100" y="140">Wáng</text><text x="200" y="100">天一</text><text x="200" y="140">Tiānyī</text><text x="100" y="200">李</text><text x="100" y="240">Lǐ</text><text x="200" y="200">天一</text><text x="200" y="240">Tiānyī</text></svg>',
+          },
+          caption: 'Ask the name first.',
+        },
+        notes: 'Look at both badges.',
+      },
+    );
+
+    const okRes = validateSlidesSinglePass(
+      template,
+      raw,
+      lessonPlan.phases,
+      lessonPlan.objectives.map((o) => o.id),
+      { pinyinContext: true },
+    );
+    expect(okRes.ok, okRes.ok ? '' : JSON.stringify(okRes.issues)).toBe(true);
+
+    const bad = structuredClone(raw);
+    bad.slides[0].slots.title = '爱好（Àihào）';
+    bad.slides[1].notes = '跟读：Wǒ xiǎng huà huà.';
+    const badRes = validateSlidesSinglePass(
+      template,
+      bad,
+      lessonPlan.phases,
+      lessonPlan.objectives.map((o) => o.id),
+      { pinyinContext: true },
+    );
+    expect(badRes.ok).toBe(false);
+    if (!badRes.ok) {
+      expect(badRes.issues.map((i) => i.path)).toEqual([
+        'slides[0].slots.title',
+        'slides[1].notes',
+      ]);
+    }
+  });
+
+  it('planDeckSlidePatch 遇到乱序 { slides: [{ index, ... }] } 时按 index 精准合并，不调换页面', () => {
+    const raw = slides();
+    const s2 = structuredClone(raw.slides[2]);
+    const s4 = structuredClone(raw.slides[4]);
+    s2.slots.title = '第 3 页修正后';
+    s4.slots.title = '第 5 页修正后';
+
+    const plan = planDeckSlidePatch(template, raw, [
+      { path: 'slides[2].slots.title', message: '错误' },
+      { path: 'slides[4].slots.title', message: '错误' },
+    ]);
+    expect(plan).toBeDefined();
+    const merged = plan!.merge({
+      slides: [
+        { index: 4, ...s4 },
+        { index: 2, ...s2 },
+      ],
+    }) as { slides: Record<string, any>[] };
+    expect(merged.slides[2]?.slots.title).toBe('第 3 页修正后');
+    expect(merged.slides[4]?.slots.title).toBe('第 5 页修正后');
+    expect(merged.slides[2]).not.toHaveProperty('index');
+    expect(merged.slides[4]).not.toHaveProperty('index');
+  });
+
+  it('image.caption 包含换行符时被 validateSlidesSinglePass 拦截', () => {
+    const raw = slides();
+    raw.slides.splice(2, 0, {
+      layout: 'image-text',
+      phaseId: 'P1',
+      objectiveIds: ['O1'],
+      slots: {
+        title: '配图说明换行校验',
+        image: {
+          kind: 'placeholder',
+          caption: '第一行\n第二行',
+        },
+        points: ['要点一'],
+      },
+      notes: '讲解配图。',
+    });
+    const res = validateSlidesSinglePass(
+      template,
+      raw,
+      lessonPlan.phases,
+      lessonPlan.objectives.map((o) => o.id),
+    );
+    expect(res.ok).toBe(false);
+    if (!res.ok) {
+      expect(res.issues.some((i) => i.path === 'slides[2].slots.image.caption')).toBe(true);
+    }
+  });
 });

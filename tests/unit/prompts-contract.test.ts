@@ -281,7 +281,7 @@ describe('提示词与仓库契约', () => {
     }
   });
 
-  it('提示词遵守资料指令隔离、方法局部性与拼音规范同步契约', () => {
+  it('提示词遵守资料指令隔离、方法局部性与拼音规范同步契约', async () => {
     const lessonSys = readFileSync(join(PROMPTS_DIR, 'lesson-plan', 'system.md'), 'utf8');
     const deckSys = readFileSync(join(PROMPTS_DIR, 'deck-plan', 'system.md'), 'utf8');
     const judgeSys = readFileSync(join(PROMPTS_DIR, 'eval-judge', 'system.md'), 'utf8');
@@ -314,6 +314,21 @@ describe('提示词与仓库契约', () => {
     for (const sys of [lessonSys, deckSys]) {
       expect(sys).toContain('GB/T 16159');
       expect(sys).toContain('全小写');
+      expect(sys).toContain('空数组 `[]`');
+      expect(sys).toContain('美元');
     }
+    expect(deckSys).toContain('url(#arrow)');
+
+    const defaultTemplate = await loadTemplate('default');
+    const parsedPlan = parseLessonPlan(loadFixture('buoyancy.lesson-plan.json'));
+    if (!parsedPlan.ok) throw new Error('fixture');
+    const deckPrompts = buildDeckPlanPrompts(parsedPlan.value, defaultTemplate);
+    expect(deckPrompts.system).toContain('折行后最多 11 行');
+    expect(deckPrompts.system).toContain('折行后最多 15 行');
+    expect(deckPrompts.system).toContain('2–8 个分类');
+    expect(deckPrompts.system).toContain('1–3 个系列');
+
+    const cnMethod = await loadMethod('core-literacy', '中文');
+    expect(cnMethod.references.map((r) => r.file)).toContain('subjects/languages.md');
   });
 });

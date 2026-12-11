@@ -133,9 +133,12 @@ export function checkConstraints(plan: LessonPlan, c: Constraints): Issue[] {
       const found =
         c.forbiddenObjectiveWords?.filter((w) => {
           const escaped = escapeRegExp(w);
-          const cleaned = o.statement
+          let cleaned = o.statement
             .replace(new RegExp(`[已所]${escaped}的`, 'g'), '')
             .replace(new RegExp(`帮助[^，。；]{0,10}${escaped}`, 'g'), '');
+          if (w === '培养') {
+            cleaned = cleaned.replace(/培养[皿基液室箱]/g, '');
+          }
           return cleaned.includes(w);
         }) ?? [];
       if (found.length > 0) {
