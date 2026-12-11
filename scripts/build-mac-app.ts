@@ -12,6 +12,8 @@ import {
 } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import sharp from 'sharp';
+import { APP_ICON_SVG } from '../src/web/icon.ts';
 
 const ROOT_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 export const DEFAULT_NODE_VERSION = 'v24.11.1';
@@ -248,6 +250,60 @@ function copyMinimalSharp(nmDir: string, arch: MacArch): void {
   }
 }
 
+export const ICNS_ENTRIES: readonly { osType: string; size: number }[] = [
+  { osType: 'icp4', size: 16 },
+  { osType: 'icp5', size: 32 },
+  { osType: 'icp6', size: 64 },
+  { osType: 'ic07', size: 128 },
+  { osType: 'ic08', size: 256 },
+  { osType: 'ic09', size: 512 },
+  { osType: 'ic10', size: 1024 },
+  { osType: 'ic11', size: 32 },
+  { osType: 'ic12', size: 64 },
+  { osType: 'ic13', size: 256 },
+  { osType: 'ic14', size: 512 },
+];
+
+/** 将一组 PNG 按 macOS `.icns` 二进制格式封装为多分辨率图标文件。 */
+export function packIcns(chunks: readonly { osType: string; png: Buffer }[]): Buffer {
+  const parts: Buffer[] = [];
+  let totalSize = 8;
+  for (const { osType, png } of chunks) {
+    if (!/^[A-Za-z0-9]{4}$/.test(osType)) {
+      throw new Error(`非法 ICNS OSType：${osType}`);
+    }
+    const header = Buffer.alloc(8);
+    header.write(osType, 0, 4, 'ascii');
+    header.writeUInt32BE(8 + png.byteLength, 4);
+    parts.push(header, png);
+    totalSize += 8 + png.byteLength;
+  }
+  const fileHeader = Buffer.alloc(8);
+  fileHeader.write('icns', 0, 4, 'ascii');
+  fileHeader.writeUInt32BE(totalSize, 4);
+  return Buffer.concat([fileHeader, ...parts], totalSize);
+}
+
+/** 使用现有 sharp 将矢量 SVG 渲染并打包为完整 macOS `AppIcon.icns`。 */
+export async function buildAppIconIcns(svg = APP_ICON_SVG): Promise<Buffer> {
+  const uniqueSizes = [...new Set(ICNS_ENTRIES.map((e) => e.size))];
+  const svgBuf = Buffer.from(svg, 'utf8');
+  const rendered = new Map<number, Buffer>();
+  await Promise.all(
+    uniqueSizes.map(async (size) => {
+      const png = await sharp(svgBuf).resize(size, size).png().toBuffer();
+      rendered.set(size, png);
+    }),
+  );
+  return packIcns(
+    ICNS_ENTRIES.map(({ osType, size }) => {
+      const png = rendered.get(size);
+      if (!png) throw new Error(`缺少 ${String(size)}px 图标 PNG`);
+      return { osType, png };
+    }),
+  );
+}
+
 export function buildInfoPlist(version: string): string {
   return `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -259,6 +315,7 @@ export function buildInfoPlist(version: string): string {
   <key>CFBundleVersion</key><string>${version}</string>
   <key>CFBundleShortVersionString</key><string>${version}</string>
   <key>CFBundleExecutable</key><string>teaching-design-launcher</string>
+  <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>LSMinimumSystemVersion</key><string>12.0</string>
   <key>LSUIElement</key><true/>
@@ -505,6 +562,7 @@ async function main(): Promise<void> {
     chmodSync(dstNode, 0o755);
   }
 
+  writeFileSync(join(contentsDir, 'Resources', 'AppIcon.icns'), await buildAppIconIcns());
   writeFileSync(join(contentsDir, 'Info.plist'), buildInfoPlist(opts.version), 'utf8');
   const launcherPath = join(macosDir, 'teaching-design-launcher');
   writeFileSync(

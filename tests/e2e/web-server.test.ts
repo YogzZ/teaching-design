@@ -161,6 +161,9 @@ describe('td web 本地服务端到端', () => {
     const homeRes = await invoke(h.srv.handleRequest, 'GET', '/');
     expect(homeRes.status).toBe(200);
     expect(homeRes.text).toContain('教学设计助手');
+    expect(homeRes.text).toContain(
+      '<link rel="icon" type="image/svg+xml" href="data:image/svg+xml;base64,',
+    );
 
     const methodsData = await h.reqJson('GET', '/api/methods', undefined, null);
     expect(methodsData.data.methods.some((m: { id: string }) => m.id === 'core-literacy')).toBe(

@@ -5,10 +5,12 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import {
+  buildAppIconIcns,
   buildInfoPlist,
   buildLauncherScript,
   buildUninstallerScript,
   DEFAULT_NODE_VERSION,
+  ICNS_ENTRIES,
   parseCliArgs,
   validateBuildOptions,
 } from '../../scripts/build-mac-app.ts';
@@ -76,10 +78,40 @@ describe('macOS 打包参数与生成脚本契约', () => {
     expect(plist).toContain(
       '<key>CFBundleExecutable</key><string>teaching-design-launcher</string>',
     );
+    expect(plist).toContain('<key>CFBundleIconFile</key><string>AppIcon</string>');
 
     shSyntaxCheck(buildLauncherScript(), 'launcher.sh');
     shSyntaxCheck(buildLauncherScript('/opt/homebrew/bin/node'), 'launcher-dev.sh');
     shSyntaxCheck(buildUninstallerScript(), 'uninstaller.command');
+  });
+
+  it('buildAppIconIcns 生成合法的 macOS 多分辨率 AppIcon.icns', async () => {
+    const icns = await buildAppIconIcns();
+    expect(icns.subarray(0, 4).toString('ascii')).toBe('icns');
+    expect(icns.readUInt32BE(4)).toBe(icns.byteLength);
+
+    const osTypes: string[] = [];
+    let offset = 8;
+    while (offset < icns.byteLength) {
+      const osType = icns.subarray(offset, offset + 4).toString('ascii');
+      const chunkLen = icns.readUInt32BE(offset + 4);
+      expect(chunkLen).toBeGreaterThan(16);
+      expect(icns.subarray(offset + 8, offset + 12).toString('hex')).toBe('89504e47');
+      osTypes.push(osType);
+      offset += chunkLen;
+    }
+    expect(offset).toBe(icns.byteLength);
+    expect(osTypes).toEqual(ICNS_ENTRIES.map((e) => e.osType));
+
+    if (process.platform === 'darwin') {
+      const dir = mkdtempSync(join(tmpdir(), 'td-icns-check-'));
+      const icnsPath = join(dir, 'AppIcon.icns');
+      const iconsetDir = join(dir, 'AppIcon.iconset');
+      writeFileSync(icnsPath, icns);
+      execFileSync('/usr/bin/iconutil', ['-c', 'iconset', icnsPath, '-o', iconsetDir]);
+      expect(existsSync(join(iconsetDir, 'icon_512x512@2x.png'))).toBe(true);
+      expect(existsSync(join(iconsetDir, 'icon_16x16.png'))).toBe(true);
+    }
   });
 });
 

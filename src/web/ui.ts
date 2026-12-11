@@ -1,3 +1,5 @@
+import { APP_FAVICON_DATA_URL } from './icon.ts';
+
 /** 轻量单页中文 Web UI：零外部 CDN、原生 `<dialog>`、实时 SSE 日志与单步重跑。 */
 export function renderAppHtml(csrfToken: string): string {
   const safeToken = csrfToken.replace(/[^a-fA-F0-9]/g, '');
@@ -8,6 +10,7 @@ export function renderAppHtml(csrfToken: string): string {
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta name="td-csrf" content="${safeToken}" />
   <title>教学设计助手</title>
+  <link rel="icon" type="image/svg+xml" href="${APP_FAVICON_DATA_URL}" />
   <style>
     :root {
       --bg: #f5f7fa;
@@ -231,6 +234,7 @@ export function renderAppHtml(csrfToken: string): string {
 <body>
   <header>
     <div class="brand">
+      <img src="${APP_FAVICON_DATA_URL}" alt="" width="26" height="26" style="border-radius:6px;display:block;" />
       <h1>教学设计助手</h1>
       <span id="apiStatusBadge" class="badge badge-warn">未配置 API</span>
       <span id="workspaceBadge" class="badge badge-neutral"></span>

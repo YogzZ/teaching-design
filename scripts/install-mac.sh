@@ -110,6 +110,11 @@ DEST_APP="$INSTALL_DIR/教学设计助手.app"
 /bin/rm -rf "$DEST_APP"
 /usr/bin/ditto "$SRC_APP" "$DEST_APP"
 /usr/bin/xattr -dr com.apple.quarantine "$DEST_APP" 2>/dev/null || true
+/usr/bin/touch "$DEST_APP" 2>/dev/null || true
+LSREGISTER="/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
+if [ -x "$LSREGISTER" ]; then
+  "$LSREGISTER" -f "$DEST_APP" >/dev/null 2>&1 || true
+fi
 
 echo ""
 echo "安装完成：$DEST_APP"
